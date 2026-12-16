@@ -51,7 +51,6 @@
   .primary:active { transform:translateY(1px); }
   .primary:disabled { opacity:.55; cursor:not-allowed; filter:none; }
 
-  /* ═══ SEPARATED PRINT BUTTON ═══ */
   .btn-print { background:linear-gradient(135deg,#0038A8 0%,#0a4fbb 100%); color:#fff; border:0;
     padding:15px; font-size:15px; font-weight:800; border-radius:var(--radius-sm); cursor:pointer;
     box-shadow:0 6px 16px rgba(0,56,168,.30); transition:filter .15s ease, transform .08s ease; width:100%; }
@@ -59,7 +58,6 @@
   .btn-print:active { transform:translateY(1px); }
   .btn-print:disabled { opacity:.55; cursor:not-allowed; filter:none; }
   .print-row { margin-top:12px; }
-  /* ═══ /SEPARATED PRINT BUTTON ═══ */
 
   #dtrStatus { margin-top:16px; font-size:13px; font-weight:600; text-align:center; padding:12px 16px; border-radius:var(--radius-sm); background:var(--blue-50); color:var(--ink-500); border:1px solid #dbe8f5; line-height:1.5; }
   #fatal { display:none; background:#fde7e7; color:#9b1c1c; padding:12px; border-radius:10px; margin-bottom:14px; white-space:pre-wrap; font-family:monospace; border:1px solid #f3bcbc; font-size:13px; }
@@ -234,14 +232,11 @@
       <button type="button" id="btn-holidays" class="secondary">📅 Manage Holidays</button>
     </div>
 
-    <!-- ═══ SEPARATED: Generate only ═══ -->
     <button type="button" class="primary" id="btn-generate" disabled>🔄 Generate DTR</button>
 
-    <!-- ═══ SEPARATED: Print (enabled after Generate) ═══ -->
     <div class="print-row">
       <button type="button" class="btn-print" id="btn-print" disabled>🖨️ Print DTR</button>
     </div>
-    <!-- ═══ /SEPARATED ═══ -->
 
     <div class="export-row">
       <button type="button" class="btn-pdf"   id="btn-pdf"   disabled>📄 Download PDF</button>
@@ -373,11 +368,12 @@ function calculateScheduleUndertime(amIn, amOut, pmIn, pmOut, isSkeletal, isFrid
   return ut;
 }
 
+/* ─── JSONP fetchers — all have timeout + onerror fallback ─── */
 function fetchHolidays() {
   return new Promise(function(resolve) {
     var cbName = "jsonp_hol_" + Math.random().toString(36).slice(2);
     var script = document.createElement("script"); var done = false;
-    function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); delete window[cbName]; resolve(r || []); }
+    function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); try { delete window[cbName]; } catch(e){} resolve(r || []); }
     window[cbName] = function(data) { if (data && data.success && Array.isArray(data.data)) finish(data.data); else finish([]); };
     script.onerror = function() { finish([]); };
     var timer = setTimeout(function() { finish([]); }, 12000);
@@ -408,7 +404,7 @@ function fetchEmployees() {
   return new Promise(function(resolve) {
     var cbName = "jsonp_gen_emp_" + Math.random().toString(36).slice(2);
     var script = document.createElement("script"); var done = false;
-    function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); delete window[cbName]; resolve(r); }
+    function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); try { delete window[cbName]; } catch(e){} resolve(r); }
     window[cbName] = function(data) {
       if (data && data.success && Array.isArray(data.data)) {
         var cleaned = data.data.filter(function(e){ return e && e.code && e.name; })
@@ -426,7 +422,7 @@ function fetchSkeletal() {
   return new Promise(function(resolve) {
     var cbName = "jsonp_skelgen_" + Math.random().toString(36).slice(2);
     var script = document.createElement("script"); var done = false;
-    function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); delete window[cbName]; resolve(r || {}); }
+    function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); try { delete window[cbName]; } catch(e){} resolve(r || {}); }
     window[cbName] = function(data) { if (data && data.success && data.data) finish(data.data); else finish({}); };
     script.onerror = function() { finish({}); };
     var timer = setTimeout(function() { finish({}); }, 12000);
@@ -438,7 +434,7 @@ function fetchTravelOrders() {
   return new Promise(function(resolve) {
     var cbName = "jsonp_travelgen_" + Math.random().toString(36).slice(2);
     var script = document.createElement("script"); var done = false;
-    function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); delete window[cbName]; resolve(r || []); }
+    function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); try { delete window[cbName]; } catch(e){} resolve(r || []); }
     window[cbName] = function(data) { if (data && data.success && Array.isArray(data.data)) finish(data.data); else finish([]); };
     script.onerror = function() { finish([]); };
     var timer = setTimeout(function() { finish([]); }, 12000);
@@ -450,7 +446,7 @@ function fetchEntries() {
   return new Promise(function(resolve) {
     var cbName = "jsonp_entries_" + Math.random().toString(36).slice(2);
     var script = document.createElement("script"); var done = false;
-    function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); delete window[cbName]; resolve(r || []); }
+    function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); try { delete window[cbName]; } catch(e){} resolve(r || []); }
     window[cbName] = function(data) { if (data && data.success && Array.isArray(data.data)) finish(data.data); else finish([]); };
     script.onerror = function() { finish([]); };
     var timer = setTimeout(function() { finish([]); }, 12000);
@@ -489,7 +485,6 @@ document.addEventListener("DOMContentLoaded", function () {
   var includeChk = document.getElementById("includeEntries");
   var includeHolChk = document.getElementById("includeHolidays");
 
-  /* LAST_BUNDLE is ALWAYS an array of render objects. */
   var LAST_BUNDLE = null;
   var RENDER_FRESH = false;
   var RENDER_FORMKEY = null;
@@ -511,17 +506,13 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     var ready = hasEmp && hasDates && sameMonth;
 
-    /* ═══ SEPARATED: Generate is enabled when form is valid. ═══ */
     generateBtn.disabled = !ready;
 
-    /* ═══ SEPARATED: Print, PDF, Excel are enabled only when the current
-       render is FRESH (matches the form state). ═══ */
     var fresh = ready && RENDER_FRESH && LAST_BUNDLE && RENDER_FORMKEY === currentFormKey();
     printBtn.disabled = !fresh;
     pdfBtn.disabled = !fresh;
     excelBtn.disabled = !fresh;
 
-    /* Labels for bulk mode. */
     if (isBulkBundle()) {
       printBtn.textContent = "🖨️ Print All DTRs (" + LAST_BUNDLE.length + ")";
       pdfBtn.textContent   = "📄 Download All PDFs (" + LAST_BUNDLE.length + ")";
@@ -538,28 +529,23 @@ document.addEventListener("DOMContentLoaded", function () {
   }
   function onFormChanged() { RENDER_FRESH = false; refreshButtons(); }
 
-  /* ═══ PRINT (separated from generate) ═══ */
   function doPrint() {
     if (!LAST_BUNDLE || !LAST_BUNDLE.length) return;
     var msg = document.getElementById("dtrStatus");
     var isBulk = LAST_BUNDLE.length > 1;
 
-    /* Render fresh #print-area (single or bulk) from LAST_BUNDLE. */
     document.getElementById("print-area").innerHTML = LAST_BUNDLE.map(function(R) {
       return '<div class="dtr-page">' + renderTwoCopies(R) + '</div>';
     }).join("");
 
-    if (isBulk) {
-      msg.textContent = "🖨️ Opening print dialog for " + LAST_BUNDLE.length + " employees…";
-    } else {
-      msg.textContent = "🖨️ Opening print dialog…";
-    }
+    msg.textContent = isBulk
+      ? "🖨️ Opening print dialog for " + LAST_BUNDLE.length + " employees…"
+      : "🖨️ Opening print dialog…";
     msg.style.color = "#003087";
 
     setTimeout(function () { window.print(); }, 150);
   }
 
-  /* ═══ PDF ═══ */
   function downloadPDF() {
     if (!LAST_BUNDLE || !LAST_BUNDLE.length) return;
     var msg = document.getElementById("dtrStatus");
@@ -581,7 +567,7 @@ document.addEventListener("DOMContentLoaded", function () {
     }, 150);
   }
 
-  /* ═══ EXCEL via SheetJS ═══ */
+  /* ─── EXCEL via SheetJS ─── */
   var XLSX_COLORS = {
     headerBg: "0038A8", headerFg: "FFFFFF",
     holidayBg: "FDE7E7", holidayFg: "9B1C1C",
@@ -952,12 +938,10 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
-  /* ═══ Button wiring ═══ */
   printBtn.addEventListener("click", doPrint);
   pdfBtn.addEventListener("click", downloadPDF);
   excelBtn.addEventListener("click", downloadExcel);
 
-  /* ═══ SEPARATED: Generate button ═══ */
   generateBtn.addEventListener("click", function(){
     var code = sel.value, startV = startInput.value, endV = endInput.value;
     var msg = document.getElementById("dtrStatus");
@@ -983,7 +967,7 @@ document.addEventListener("DOMContentLoaded", function () {
     return new Promise(function(resolve) {
       var cbName = "jsonp_dtr_" + Math.round(1000000 * Math.random());
       var script = document.createElement("script"); var done = false;
-      function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); delete window[cbName]; resolve(r); }
+      function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); try { delete window[cbName]; } catch(e){} resolve(r); }
       window[cbName] = function(data) { finish(data || { success: false, data: {} }); };
       script.onerror = function() { finish({ success: false, error: "Network error" }); };
       var timer = setTimeout(function() { finish({ success: false, error: "Timeout" }); }, 12000);
@@ -1066,7 +1050,6 @@ document.addEventListener("DOMContentLoaded", function () {
     onFormChanged();
   });
 
-  /* ═══ PRINT RENDERERS ═══ */
   function renderOneCopy(R) {
     var emp = R.emp;
     var totalUTH = "0", totalUTM = R.totalUT;
@@ -1127,7 +1110,6 @@ document.addEventListener("DOMContentLoaded", function () {
   }
   function renderTwoCopies(R) { var one = renderOneCopy(R); return one + one; }
 
-  /* ═══ CORE BUILDER ═══ */
   async function computeOneDTR(emp, start, end, preloaded) {
     var code = emp.code;
     var empNameNorm = normalizeName(emp.name);
@@ -1315,7 +1297,6 @@ document.addEventListener("DOMContentLoaded", function () {
       m.textContent = "⚠ " + R.failedDates.length + " date(s) failed to load.";
     }
 
-    /* ═══ SEPARATED: Only render #print-area — do NOT auto-print. ═══ */
     document.getElementById("print-area").innerHTML = '<div class="dtr-page">' + renderTwoCopies(R) + '</div>';
     document.getElementById("dtrStatus").textContent = "✅ DTR generated. Click 🖨️ Print DTR, 📄 Download PDF, or 📊 Download Excel. " + (R.entryStatus || "");
     document.getElementById("dtrStatus").style.color =
@@ -1323,7 +1304,6 @@ document.addEventListener("DOMContentLoaded", function () {
       (R.entryStatus && R.entryStatus.indexOf("Loaded ") === 0 && R.entryStatus.indexOf("none matched") !== -1) ? "#9b1c1c" : "#1c8a4b";
 
     refreshButtons();
-    /* No auto-print here — user clicks 🖨️ Print DTR manually. */
   }
 
   async function buildAllEmployees(start, end) {
@@ -1353,7 +1333,6 @@ document.addEventListener("DOMContentLoaded", function () {
       RENDER_FORMKEY = currentFormKey();
       RENDER_FRESH = true;
 
-      /* ═══ SEPARATED: Only render #print-area — do NOT auto-print. ═══ */
       document.getElementById("print-area").innerHTML = bundle.map(function(R) {
         return '<div class="dtr-page">' + renderTwoCopies(R) + '</div>';
       }).join("");
@@ -1364,7 +1343,6 @@ document.addEventListener("DOMContentLoaded", function () {
       msg.style.color = "#1c8a4b";
 
       refreshButtons();
-      /* No auto-print here — user clicks 🖨️ Print All DTRs manually. */
     } catch (err) {
       msg.textContent = "⚠ Bulk build failed: " + (err && err.message ? err.message : err);
       msg.style.color = "#9b1c1c";
@@ -1372,14 +1350,42 @@ document.addEventListener("DOMContentLoaded", function () {
     }
   }
 
-  fetchEmployees().then(function(list) {
-    employees = (list && list.length) ? list : FALLBACK_EMPLOYEES.slice();
-    populateDropdown();
+  /* ═══ FIX: populate dropdown IMMEDIATELY with fallback, then refresh from API ═══ */
+  function populateDropdown() {
+    var current = sel.value;
+    sel.innerHTML = '<option value="">— Select Employee —</option>';
+    employees.forEach(function(e){
+      var o = document.createElement("option");
+      o.value = e.code; o.textContent = e.code + " — " + e.name;
+      sel.appendChild(o);
+    });
+    var allOpt = document.createElement("option");
+    allOpt.value = ALL_EMPLOYEES;
+    allOpt.textContent = "════ ALL EMPLOYEES (" + employees.length + ") — bulk export ════";
+    sel.appendChild(allOpt);
+    if (current && (current === ALL_EMPLOYEES || employees.some(function(e){ return e.code === current; }))) sel.value = current;
     refreshButtons();
-  });
-  fetchHolidays().then(function(list){ HOLIDAYS_CACHE = list; });
+  }
 
+  /* 1) Populate right away with the 23 fallback employees — no waiting on network. */
+  populateDropdown();
   refreshButtons();
+
+  /* 2) Then fetch from Google Sheets and refresh if a real list comes back. */
+  fetchEmployees().then(function(list) {
+    if (list && list.length) {
+      employees = list;
+      populateDropdown();
+      console.log("Employees loaded from Sheets:", list.length);
+    } else {
+      console.log("Employee fetch returned empty — keeping 23 fallback employees.");
+    }
+  }).catch(function(err) {
+    console.warn("Employee fetch failed — keeping fallback employees.", err);
+  });
+
+  /* 3) Warm the holiday cache in the background. */
+  fetchHolidays().then(function(list){ HOLIDAYS_CACHE = list; });
 });
 </script>
 </body>
