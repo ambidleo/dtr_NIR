@@ -155,6 +155,10 @@
     .signature-title { border-top:1px solid #000; padding-top:2px; font-size:8px; }
     .verified-block { text-align:center; width:60%; }
     .verified-line { font-size:8px; font-style:italic; margin-bottom:6px; }
+    /* ═══ EXPORT: page break between bulk employees ═══ */
+    .dtr-page { display:flex; flex-direction:row; justify-content:space-between; align-items:stretch; width:100%; gap:10px; }
+    .dtr-page + .dtr-page { page-break-before: always; break-before: page; }
+    /* ═══ /EXPORT ═══ */
   }
 </style>
 </head>
@@ -308,6 +312,9 @@ var employees = FALLBACK_EMPLOYEES.slice();
 /* Holiday cache (loaded from Google Sheets) */
 var HOLIDAYS_CACHE = [];
 
+/* ═══ EXPORT: sentinel value for "All Employees" ═══ */
+var ALL_EMPLOYEES = "__ALL__";
+
 function pad2(n) { return String(n).padStart(2, '0'); }
 function escapeHtml(s) { return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
 function normalizeName(s) {
@@ -336,10 +343,10 @@ function parseMins(t) {
 }
 
 /* ─── Time constants (minutes from midnight) ─── */
-var AM_START     = 7 * 60;   // 07:00 — regular arrival
-var SKELETAL_FRI = 8 * 60;   // 08:00 — skeletal Friday arrival
-var AM_CUTOFF    = 12 * 60;  // AM ends at 12:00
-var PM_START     = 13 * 60;  // PM begins at 13:00 (lunch 12:00–13:00 excluded)
+var AM_START     = 7 * 60;
+var SKELETAL_FRI = 8 * 60;
+var AM_CUTOFF    = 12 * 60;
+var PM_START     = 13 * 60;
 
 function calculateLateMinutes(amIn, isSkeletal, isFridayDay) {
   var inM = parseMins(amIn);
@@ -353,11 +360,11 @@ function calculateScheduleUndertime(amIn, amOut, pmIn, pmOut, isSkeletal, isFrid
   var pmInM = parseMins(pmIn);
   var pmOutM = parseMins(pmOut);
 
-  var targetPmOut = 16 * 60; // 4:00 PM (Skeletal default)
+  var targetPmOut = 16 * 60;
   if (isSkeletal && isFridayDay) {
-    targetPmOut = 17 * 60; // 5:00 PM (Skeletal Friday)
+    targetPmOut = 17 * 60;
   } else if (!isSkeletal) {
-    targetPmOut = 18 * 60; // 6:00 PM (Regular)
+    targetPmOut = 18 * 60;
   }
 
   var ut = 0;
@@ -562,34 +569,124 @@ document.addEventListener("DOMContentLoaded", function () {
   var cutoffSel = document.getElementById("cutoff");
   var startInput = document.getElementById("startDate");
   var endInput = document.getElementById("endDate");
+  var periodInput = document.getElementById("period");
   var includeChk = document.getElementById("includeEntries");
+  var includeHolChk = document.getElementById("includeHolidays");
 
-  /* ═══ EXPORT: snapshot of the last generated DTR ═══ */
+  /* ═══ EXPORT: snapshot(s) of last generated DTR(s) ═══
+     LAST_RENDER is either:
+       - a single render object (single employee), or
+       - an array of render objects (bulk "All Employees").
+     RENDER_FRESH marks whether it matches the current form state. */
   var LAST_RENDER = null;
+  var RENDER_FRESH = false;
 
-  function setExportEnabled(on) {
-    pdfBtn.disabled = !on;
-    excelBtn.disabled = !on;
+  function currentFormKey() {
+    return [
+      sel.value, startInput.value, endInput.value,
+      periodInput.value.trim(),
+      includeChk.checked ? "1" : "0",
+      includeHolChk.checked ? "1" : "0"
+    ].join("|");
   }
 
+  function isBulkSelected() { return sel.value === ALL_EMPLOYEES; }
+
+  function refreshButtons() {
+    var hasEmp = !!sel.value;
+    var hasDates = !!startInput.value && !!endInput.value && new Date(endInput.value) >= new Date(startInput.value);
+    var sameMonth = false;
+    if (hasDates) {
+      var s = new Date(startInput.value + "T00:00:00"), e = new Date(endInput.value + "T00:00:00");
+      sameMonth = s.getFullYear() === e.getFullYear() && s.getMonth() === e.getMonth();
+    }
+    var ready = hasEmp && hasDates && sameMonth;
+    printBtn.disabled = !ready;
+
+    var fresh = ready && RENDER_FRESH && LAST_RENDER && LAST_RENDER.formKey === currentFormKey();
+    pdfBtn.disabled = !fresh;
+    excelBtn.disabled = !fresh;
+
+    /* Update button labels when bulk is selected. */
+    if (isBulkSelected()) {
+      pdfBtn.textContent   = "📄 Download All PDFs";
+      excelBtn.textContent = "📊 Download All Excel";
+    } else {
+      pdfBtn.textContent   = "📄 Download PDF";
+      excelBtn.textContent = "📊 Download Excel (.xls)";
+    }
+  }
+
+  function onFormChanged() {
+    RENDER_FRESH = false;
+    refreshButtons();
+  }
+
+  /* ═══ EXPORT: PDF renderer — SAME print CSS as the printed DTR ═══ */
   function downloadPDF() {
     if (!LAST_RENDER) return;
     var msg = document.getElementById("dtrStatus");
     var prev = msg.textContent;
-    msg.textContent = "📄 Opening PDF save dialog… (choose 'Save as PDF' as the destination)";
-    msg.style.color = "#003087";
+
+    if (Array.isArray(LAST_RENDER.renders)) {
+      /* Bulk: one page per employee, two copies each. */
+      msg.textContent = "📄 Opening bulk PDF save dialog (" + LAST_RENDER.renders.length + " employees)…";
+      msg.style.color = "#003087";
+      var pagesHTML = LAST_RENDER.renders.map(function(R) {
+        return '<div class="dtr-page">' + renderTwoCopies(R) + '</div>';
+      }).join("");
+      document.getElementById("print-area").innerHTML = pagesHTML;
+    } else {
+      msg.textContent = "📄 Opening PDF save dialog… (choose 'Save as PDF' as the destination)";
+      msg.style.color = "#003087";
+      document.getElementById("print-area").innerHTML = '<div class="dtr-page">' + renderTwoCopies(LAST_RENDER) + '</div>';
+    }
+
     setTimeout(function () {
       window.print();
-      setTimeout(function () { msg.textContent = prev; }, 800);
+      setTimeout(function () { msg.textContent = prev; refreshButtons(); }, 800);
     }, 150);
   }
 
-  function downloadExcel() {
-    if (!LAST_RENDER) return;
-    var R = LAST_RENDER;
-    var emp = R.emp;
+  /* ═══ EXPORT: Excel renderer — single or multi-sheet ═══ */
+  function workbookForRenders(renders) {
+    var sheetXml = renders.map(function(R, idx) {
+      var title = excelSheetName(R.emp, idx);
+      return '<x:ExcelWorksheet><x:Name>' + xmlEscape(title) + '</x:Name>' +
+             '<x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet>';
+    }).join("");
 
-    /* Convert class-based colour cues into inline styles Excel will honour. */
+    var bodyHTML = renders.map(function(R, idx) {
+      return R._excelHTML;
+    }).join('<br><br>');
+
+    return '<html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
+           'xmlns:x="urn:schemas-microsoft-com:office:excel" ' +
+           'xmlns="http://www.w3.org/TR/REC-html40">' +
+      '<head><meta charset="UTF-8">' +
+        '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets>' +
+          sheetXml +
+        '</x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->' +
+      '</head><body>' + bodyHTML + '</body></html>';
+  }
+
+  function xmlEscape(s) {
+    return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+  }
+
+  /* Excel sheet names: max 31 chars, no []:*?/\\ */
+  function excelSheetName(emp, idx) {
+    var raw = (emp.code ? emp.code + "_" : "") + (emp.name || ("Employee" + (idx+1)));
+    raw = raw.replace(/[\[\]\:\*\?\/\\]/g, " ").replace(/\s+/g, " ").trim();
+    if (raw.length > 31) raw = raw.substring(0, 31);
+    if (!raw) raw = "Employee" + (idx+1);
+    return raw;
+  }
+
+  /* Build the HTML fragment that Excel will treat as ONE worksheet for one render. */
+  function buildExcelSheetHTML(R) {
+    var emp = R.emp;
     var dtrRows = R.rowsHTML
       .replace(/class="holiday-day"/g,   'style="background:#fde7e7;color:#9b1c1c;font-weight:bold;"')
       .replace(/class="holiday-row"/g,   'style="background:#fde7e7;color:#9b1c1c;"')
@@ -638,32 +735,111 @@ document.addEventListener("DOMContentLoaded", function () {
         '<tr><td><b>Generated</b></td><td>' + escapeHtml(new Date().toLocaleString()) + '</td></tr>' +
       '</table>';
 
-    var workbook =
+    return headerHTML + tableHTML + '<br><br>' + summaryHTML;
+  }
+
+  /* Build a combined "Overview" sheet for bulk exports. */
+  function buildOverviewSheetHTML(renders) {
+    var rows = renders.map(function(R) {
+      return '<tr>' +
+        '<td>' + escapeHtml(R.emp.code) + '</td>' +
+        '<td>' + escapeHtml(R.emp.name) + '</td>' +
+        '<td>' + (R.empIsSkeletal ? "Skeletal" : "Regular") + '</td>' +
+        '<td>' + escapeHtml(R.start) + '</td>' +
+        '<td>' + escapeHtml(R.end) + '</td>' +
+        '<td>' + R.totalUT + '</td>' +
+      '</tr>';
+    }).join("");
+
+    return '<table border="1" cellspacing="0" cellpadding="4" style="border-collapse:collapse;font-family:Arial;font-size:11px;">' +
+      '<tr><td colspan="6" style="text-align:center;font-weight:bold;">DEPARTMENT OF HUMAN SETTLEMENTS AND URBAN DEVELOPMENT — Negros Island Region</td></tr>' +
+      '<tr><td colspan="6" style="text-align:center;font-weight:bold;">DTR BULK EXPORT — ' + escapeHtml(renders.length ? renders[0].period : "") + '</td></tr>' +
+      '<tr style="background:#0038A8;color:#fff;font-weight:bold;">' +
+        '<td>Code</td><td>Name</td><td>Type</td><td>Start</td><td>End</td><td>Total UT (mins)</td>' +
+      '</tr>' +
+      rows +
+      '<tr><td colspan="5" style="text-align:right;font-weight:bold;">GRAND TOTAL</td>' +
+        '<td style="font-weight:bold;">' + renders.reduce(function(a,r){ return a + (r.totalUT||0); }, 0) + '</td></tr>' +
+    '</table>';
+  }
+
+  function downloadExcel() {
+    if (!LAST_RENDER) return;
+    var msg = document.getElementById("dtrStatus");
+
+    var renders;
+    if (Array.isArray(LAST_RENDER.renders)) {
+      renders = LAST_RENDER.renders.slice();
+    } else {
+      renders = [LAST_RENDER];
+    }
+
+    /* Precompute each render's Excel sheet HTML. */
+    renders.forEach(function(R) { R._excelHTML = buildExcelSheetHTML(R); });
+
+    var workbook, filename;
+
+    if (renders.length > 1) {
+      /* BULK: Overview + one sheet per employee. */
+      var overviewHTML = buildOverviewSheetHTML(renders);
+      var sheetXml =
+        '<x:ExcelWorksheet><x:Name>Overview</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet>' +
+        renders.map(function(R, idx) {
+          var title = excelSheetName(R.emp, idx);
+          return '<x:ExcelWorksheet><x:Name>' + xmlEscape(title) + '</x:Name>' +
+                 '<x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet>';
+        }).join("");
+      var bodyHTML = overviewHTML + renders.map(function(R) {
+        return '<br><br>' + R._excelHTML;
+      }).join("");
+      workbook =
+        '<html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
+              'xmlns:x="urn:schemas-microsoft-com:office:excel" ' +
+              'xmlns="http://www.w3.org/TR/REC-html40">' +
+          '<head><meta charset="UTF-8">' +
+            '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets>' + sheetXml + '</x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->' +
+          '</head><body>' + bodyHTML + '</body></html>';
+
+      var safePeriod = (renders[0].period || "").replace(/[^\w\s-]/g, "").replace(/\s+/g, "_");
+      filename = "DTR_ALL_" + renders.length + "emp_" + safePeriod + ".xls";
+
+      var blob = new Blob(["\ufeff" + workbook], { type: "application/vnd.ms-excel;charset=utf-8" });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 100);
+
+      msg.textContent = "✅ Excel downloaded: " + filename + " (" + renders.length + " sheets + Overview)";
+      msg.style.color = "#1c8a4b";
+      return;
+    }
+
+    /* SINGLE: two sheets (DTR + Summary) — original behavior. */
+    var R = renders[0];
+    var emp = R.emp;
+    var sheetXml2 =
+      '<x:ExcelWorksheet><x:Name>DTR</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet>' +
+      '<x:ExcelWorksheet><x:Name>Summary</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet>';
+    workbook =
       '<html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
             'xmlns:x="urn:schemas-microsoft-com:office:excel" ' +
             'xmlns="http://www.w3.org/TR/REC-html40">' +
         '<head><meta charset="UTF-8">' +
-          '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets>' +
-            '<x:ExcelWorksheet><x:Name>DTR</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet>' +
-            '<x:ExcelWorksheet><x:Name>Summary</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet>' +
-          '</x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->' +
-        '</head><body>' +
-          headerHTML + tableHTML +
-          '<br><br>' + summaryHTML +
-        '</body></html>';
+          '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets>' + sheetXml2 + '</x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->' +
+        '</head><body>' + R._excelHTML + '</body></html>';
 
     var safeName = (emp.name || "employee").replace(/[^\w\s-]/g, "").replace(/\s+/g, "_");
-    var safePeriod = (R.period || "").replace(/[^\w\s-]/g, "").replace(/\s+/g, "_");
-    var filename = "DTR_" + emp.code + "_" + safeName + "_" + safePeriod + ".xls";
+    var safePeriod2 = (R.period || "").replace(/[^\w\s-]/g, "").replace(/\s+/g, "_");
+    filename = "DTR_" + emp.code + "_" + safeName + "_" + safePeriod2 + ".xls";
 
-    var blob = new Blob(["\ufeff" + workbook], { type: "application/vnd.ms-excel;charset=utf-8" });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement("a");
-    a.href = url; a.download = filename;
-    document.body.appendChild(a); a.click();
-    setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 100);
+    var blob2 = new Blob(["\ufeff" + workbook], { type: "application/vnd.ms-excel;charset=utf-8" });
+    var url2 = URL.createObjectURL(blob2);
+    var a2 = document.createElement("a");
+    a2.href = url2; a2.download = filename;
+    document.body.appendChild(a2); a2.click();
+    setTimeout(function () { document.body.removeChild(a2); URL.revokeObjectURL(url2); }, 100);
 
-    var msg = document.getElementById("dtrStatus");
     msg.textContent = "✅ Excel file downloaded: " + filename;
     msg.style.color = "#1c8a4b";
   }
@@ -672,16 +848,25 @@ document.addEventListener("DOMContentLoaded", function () {
   excelBtn.addEventListener("click", downloadExcel);
   /* ═══ /EXPORT ═══ */
 
+  /* Any change in the form invalidates the previous render. */
+  sel.addEventListener("change", onFormChanged);
+  startInput.addEventListener("change", function() {
+    if (startInput.value) {
+      var d = new Date(startInput.value + "T00:00:00");
+      var c = cutoffForDay(d.getDate());
+      cutoffSel.value = c;
+      applyCutoff(c, d);
+    }
+    onFormChanged();
+  });
+  endInput.addEventListener("change", onFormChanged);
+  periodInput.addEventListener("input", onFormChanged);
+  includeChk.addEventListener("change", onFormChanged);
+  includeHolChk.addEventListener("change", onFormChanged);
   cutoffSel.addEventListener("change", function() {
     var ref = startInput.value ? new Date(startInput.value + "T00:00:00") : new Date();
     applyCutoff(cutoffSel.value, ref);
-  });
-  startInput.addEventListener("change", function() {
-    if (!startInput.value) return;
-    var d = new Date(startInput.value + "T00:00:00");
-    var c = cutoffForDay(d.getDate());
-    cutoffSel.value = c;
-    applyCutoff(c, d);
+    onFormChanged();
   });
 
   function populateDropdown() {
@@ -692,7 +877,14 @@ document.addEventListener("DOMContentLoaded", function () {
       o.value = e.code; o.textContent = e.code + " — " + e.name;
       sel.appendChild(o);
     });
-    if (current && employees.some(function(e){ return e.code === current; })) sel.value = current;
+    /* ═══ EXPORT: "All Employees" option ═══ */
+    var allOpt = document.createElement("option");
+    allOpt.value = ALL_EMPLOYEES;
+    allOpt.textContent = "════ ALL EMPLOYEES (" + employees.length + ") — bulk export ════";
+    sel.appendChild(allOpt);
+    /* ═══ /EXPORT ═══ */
+    if (current && (current === ALL_EMPLOYEES || employees.some(function(e){ return e.code === current; }))) sel.value = current;
+    refreshButtons();
   }
 
   printBtn.addEventListener("click", function(){
@@ -705,9 +897,15 @@ document.addEventListener("DOMContentLoaded", function () {
       msg.innerHTML = "⚠ <b>Period must be within a single calendar month.</b>";
       msg.style.color = "#9b1c1c"; return;
     }
-    msg.textContent = "⏳ Fetching skeletal, travel, holidays & OB/TO/RSO data…";
-    msg.style.color = "#003087";
-    buildDTR(code, start, end);
+    if (code === ALL_EMPLOYEES) {
+      msg.textContent = "⏳ Building DTRs for ALL " + employees.length + " employees…";
+      msg.style.color = "#003087";
+      buildAllEmployees(start, end);
+    } else {
+      msg.textContent = "⏳ Fetching skeletal, travel, holidays & OB/TO/RSO data…";
+      msg.style.color = "#003087";
+      buildDTR(code, start, end);
+    }
   });
 
   function fetchDateDataJSONP(dateStr) {
@@ -761,6 +959,7 @@ document.addEventListener("DOMContentLoaded", function () {
         renderHolidayList();
         holMsg.textContent = "🗑 Deleted " + d + " (saving to Sheet…)";
         holMsg.style.color = "#5a6b80";
+        onFormChanged();
       });
     });
   }
@@ -806,6 +1005,7 @@ document.addEventListener("DOMContentLoaded", function () {
     holMsg.style.color = "#1c8a4b";
     holName.value = "";
     renderHolidayList();
+    onFormChanged();
   });
 
   document.getElementById("hol-clear").addEventListener("click", function() {
@@ -815,33 +1015,103 @@ document.addEventListener("DOMContentLoaded", function () {
       holMsg.style.color = "#5a6b80";
     });
     renderHolidayList();
+    onFormChanged();
   });
 
-  async function buildDTR(code, start, end) {
-    var emp = employees.find(function(e){ return e.code === code; });
-    if (!emp) {
-      document.getElementById("dtrStatus").textContent = "⚠ Employee code " + code + " not found.";
-      document.getElementById("dtrStatus").style.color = "#9b1c1c";
-      return;
-    }
+  /* ═══ EXPORT: shared renderer for one copy ═══ */
+  function renderOneCopy(R) {
+    var emp = R.emp;
+    var totalUTH = "0";
+    var totalUTM = R.totalUT;
+    var typeLabel = R.empIsSkeletal ? "Skeletal Workforce" : "Regular (Non-Skeletal)";
+    var officialHoursTxt = R.empIsSkeletal
+      ? "Mon–Thu 7:00 A.M. – 4:00 P.M. · Fri 8:00 A.M. – 5:00 P.M."
+      : "Mon–Thu 7:00 A.M. – 6:00 P.M. (Compressed, no work Fridays)";
+    var arrivalTxt = R.empIsSkeletal ? "Arrival: 7 A.M. (Mon–Thu) / 8 A.M. (Fri)" : "Arrival: 7 A.M. (Mon–Thu only)";
+    var departureTxt = R.empIsSkeletal ? "Departure: 4 P.M. (Mon–Thu) / 5 P.M. (Fri)" : "Departure: 6 P.M. (Mon–Thu only)";
 
+    return '<div class="dtr-copy">' +
+      '<div>' +
+        '<div class="dtr-header">' +
+          '<img class="dtr-print-logo" src="dhsud-logo.png" alt="DHSUD logo">' +
+          '<div class="dtr-header-text">' +
+            '<h3>Republic of the Philippines</h3>' +
+            '<h2>DEPARTMENT OF HUMAN SETTLEMENTS AND URBAN DEVELOPMENT</h2>' +
+            '<h4>Negros Island Region</h4>' +
+            '<h4>(Robinsons Supermarket Villamonte) 2/F East 3 Center,</h4>' +
+            '<h4>Narra Extension, Burgos Avenue, Brgy. Villamonte, Bacolod City</h4>' +
+          '</div>' +
+        '</div>' +
+        '<div class="form-title">CSC Form No. 48</div>' +
+        '<div class="form-title" style="text-align:center; font-weight:bold;">DAILY TIME RECORD</div>' +
+        '<div class="info-row" style="margin-top:5px;">' +
+          '<div class="info-col" style="text-align:left;"><b>Name:</b> <span style="text-decoration:underline;">' + emp.name + '</span></div>' +
+        '</div>' +
+        '<div class="info-row"><div class="info-col" style="text-align:left;"><b>For the period:</b> <span style="text-decoration:underline;">' + R.period + '</span></div></div>' +
+        '<div class="info-row"><div class="info-col" style="text-align:left;"><b>Official Hours:</b> <span style="text-decoration:underline;">' + officialHoursTxt + '</span></div></div>' +
+        '<div class="info-row" style="margin-bottom:5px;">' +
+          '<div class="info-col" style="text-align:left;"><b>' + arrivalTxt + '</b></div>' +
+          '<div class="info-col" style="text-align:right;"><b>' + departureTxt + '</b></div>' +
+        '</div>' +
+        '<table class="dtr-table">' +
+          '<thead>' +
+            '<tr><th rowspan="2" class="day-col">Day</th><th colspan="2">A.M.</th><th colspan="2">P.M.</th><th colspan="2">Undertime</th></tr>' +
+            '<tr><th class="time-col">Arrival</th><th class="time-col">Departure</th><th class="time-col">Arrival</th><th class="time-col">Departure</th><th class="ut-col">Hours</th><th class="ut-col">Mins.</th></tr>' +
+          '</thead>' +
+          '<tbody>' + R.rowsHTML + '</tbody>' +
+          '<tfoot>' +
+            '<tr><td colspan="5" style="text-align:right; font-weight:bold; padding-right:5px;">TOTAL UNDERTIME</td><td style="font-weight:bold;">' + totalUTH + '</td><td style="font-weight:bold;">' + totalUTM + '</td></tr>' +
+            '<tr><td colspan="7" style="text-align:left; font-size:7px; padding:3px;"><b>Leave:</b> &nbsp; VL - _____ &nbsp; SL - _____ &nbsp; SpL - _____ &nbsp; UT - _____</td></tr>' +
+          '</tfoot>' +
+        '</table>' +
+      '</div>' +
+      '<div class="dtr-footer">' +
+        '<div class="certify-text">I certify on my honor that the above is correct of the hours of work performed. Record of which was made daily at the time of arrival and departure from the office.</div>' +
+        '<div class="signature-area">' +
+          '<div class="signature-block">' +
+            '<div class="signature-name">' + emp.name + '</div>' +
+            '<div class="signature-title">Employee Signature</div>' +
+          '</div>' +
+          '<div class="verified-block">' +
+            '<div class="verified-line">VERIFIED as to the prescribed office hours.<br><br><br></div>' +
+            '<div class="signature-name">ELENITA PAULINA R. CAÑETE</div>' +
+            '<div class="signature-title">OIC-Regional Director</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderTwoCopies(R) {
+    var one = renderOneCopy(R);
+    return one + one;
+  }
+  /* ═══ /EXPORT ═══ */
+
+  /* Core builder — computes a single employee's DTR and returns the render object. */
+  async function computeOneDTR(emp, start, end, preloaded) {
+    var code = emp.code;
     var empNameNorm = normalizeName(emp.name);
     var includeHolidays = document.getElementById("includeHolidays").checked;
 
-    // Always refresh holidays from Sheets so any laptop sees the latest list.
-    var results = await Promise.all([fetchSkeletal(), fetchTravelOrders(), fetchEntries(), fetchHolidays()]);
-    var skeletalByWeek = results[0] || {};
-    var travelOrders = results[1] || [];
-    var fetchedEntries = Array.isArray(results[2]) ? results[2] : [];
-    HOLIDAYS_CACHE = Array.isArray(results[3]) ? results[3] : [];
+    /* Use preloaded data for bulk, else fetch ourselves. */
+    var skeletalByWeek, travelOrders, fetchedEntries, holidaysList;
+    if (preloaded) {
+      skeletalByWeek = preloaded.skeletalByWeek;
+      travelOrders = preloaded.travelOrders;
+      fetchedEntries = preloaded.fetchedEntries;
+      holidaysList = preloaded.holidaysList;
+    } else {
+      var results = await Promise.all([fetchSkeletal(), fetchTravelOrders(), fetchEntries(), fetchHolidays()]);
+      skeletalByWeek = results[0] || {};
+      travelOrders = results[1] || [];
+      fetchedEntries = Array.isArray(results[2]) ? results[2] : [];
+      holidaysList = Array.isArray(results[3]) ? results[3] : [];
+    }
+    HOLIDAYS_CACHE = holidaysList.slice();
+
     var obToRsoEntries = includeChk.checked ? fetchedEntries : [];
     var legacySet = loadSkeletalLegacy();
-
-    document.getElementById("dtrStatus").textContent =
-      "Loaded " + fetchedEntries.length + " OB/TO/RSO record(s) and " +
-      HOLIDAYS_CACHE.length + " holiday(s) from Google Sheets" +
-      (includeChk.checked ? ". Matching records to the selected employee and dates…" : ". Entry printing is unchecked.");
-
     var backendHasData = Object.keys(skeletalByWeek).length > 0;
 
     function isSkeletalOn(empCode, date) {
@@ -916,14 +1186,11 @@ document.addEventListener("DOMContentLoaded", function () {
     }
     var empIsSkeletal = anyFridaySkeletal;
 
-    document.getElementById("dtrStatus").textContent = "⏳ Downloading time logs…";
-
     /* ── PASS 1 ── */
     for (var d = startDay; d <= endDay; d++) {
       var cellDate = new Date(year, month, d);
       var dStr = isoDate(year, month + 1, d);
 
-      // Holiday short-circuit: no log fetch, no undertime.
       if (includeHolidays) {
         var hol = findHolidayOn(dStr);
         if (hol) {
@@ -949,12 +1216,6 @@ document.addEventListener("DOMContentLoaded", function () {
       var data = await fetchDateDataJSONP(dStr);
       if (!data || !data.success) { failedDates.push(dStr); byDay[d] = { success: false, data: {} }; }
       else { byDay[d] = data; }
-    }
-
-    if (failedDates.length) {
-      var m = document.getElementById("dtrStatus");
-      m.style.color = "#9b1c1c";
-      m.textContent = "⚠ " + failedDates.length + " date(s) failed to load.";
     }
 
     /* ── PASS 2 ── */
@@ -1045,8 +1306,7 @@ document.addEventListener("DOMContentLoaded", function () {
       entryStatus = "No OB/TO/RSO records were returned by the Apps Script API. Check the deployed Apps Script version and OB_TO_Log sheet.";
     }
 
-    /* ═══ EXPORT: snapshot for PDF/Excel ═══ */
-    LAST_RENDER = {
+    return {
       emp: emp,
       rowsHTML: rowsHTML,
       totalUT: totalUT,
@@ -1054,85 +1314,94 @@ document.addEventListener("DOMContentLoaded", function () {
       period: document.getElementById("period").value.trim(),
       start: isoDate(year, month + 1, startDay),
       end:   isoDate(year, month + 1, endDay),
-      entryStatus: entryStatus
+      entryStatus: entryStatus,
+      failedDates: failedDates
     };
-    /* ═══ /EXPORT ═══ */
-
-    generatePrint(emp, rowsHTML, totalUT, empIsSkeletal, entryStatus);
   }
 
-  function generatePrint(emp, rowsHTML, totalUT, empIsSkeletal, entryStatus) {
-    var period = document.getElementById("period").value.trim();
+  async function buildDTR(code, start, end) {
+    var emp = employees.find(function(e){ return e.code === code; });
+    if (!emp) {
+      document.getElementById("dtrStatus").textContent = "⚠ Employee code " + code + " not found.";
+      document.getElementById("dtrStatus").style.color = "#9b1c1c";
+      return;
+    }
 
-    var totalUTH = "0";
-    var totalUTM = totalUT;
+    var R = await computeOneDTR(emp, start, end, null);
 
-    var typeLabel = empIsSkeletal ? "Skeletal Workforce" : "Regular (Non-Skeletal)";
-    var officialHoursTxt = empIsSkeletal
-      ? "Mon–Thu 7:00 A.M. – 4:00 P.M. · Fri 8:00 A.M. – 5:00 P.M."
-      : "Mon–Thu 7:00 A.M. – 6:00 P.M. (Compressed, no work Fridays)";
-    var arrivalTxt = empIsSkeletal ? "Arrival: 7 A.M. (Mon–Thu) / 8 A.M. (Fri)" : "Arrival: 7 A.M. (Mon–Thu only)";
-    var departureTxt = empIsSkeletal ? "Departure: 4 P.M. (Mon–Thu) / 5 P.M. (Fri)" : "Departure: 6 P.M. (Mon–Thu only)";
+    if (R.failedDates.length) {
+      var m = document.getElementById("dtrStatus");
+      m.style.color = "#9b1c1c";
+      m.textContent = "⚠ " + R.failedDates.length + " date(s) failed to load.";
+    }
 
-    var singleCopyHTML =
-      '<div class="dtr-copy">' +
-        '<div>' +
-          '<div class="dtr-header">' +
-            '<img class="dtr-print-logo" src="dhsud-logo.png" alt="DHSUD logo">' +
-            '<div class="dtr-header-text">' +
-              '<h3>Republic of the Philippines</h3>' +
-              '<h2>DEPARTMENT OF HUMAN SETTLEMENTS AND URBAN DEVELOPMENT</h2>' +
-              '<h4>Negros Island Region</h4>' +
-              '<h4>(Robinsons Supermarket Villamonte) 2/F East 3 Center,</h4>' +
-              '<h4>Narra Extension, Burgos Avenue, Brgy. Villamonte, Bacolod City</h4>' +
-            '</div>' +
-          '</div>' +
-          '<div class="form-title">CSC Form No. 48</div>' +
-          '<div class="form-title" style="text-align:center; font-weight:bold;">DAILY TIME RECORD</div>' +
-          '<div class="info-row" style="margin-top:5px;">' +
-            '<div class="info-col" style="text-align:left;"><b>Name:</b> <span style="text-decoration:underline;">' + emp.name + '</span></div>' +
-          '</div>' +
-          '<div class="info-row"><div class="info-col" style="text-align:left;"><b>For the period:</b> <span style="text-decoration:underline;">' + period + '</span></div></div>' +
-          '<div class="info-row"><div class="info-col" style="text-align:left;"><b>Official Hours:</b> <span style="text-decoration:underline;">' + officialHoursTxt + '</span></div></div>' +
-          '<div class="info-row" style="margin-bottom:5px;">' +
-            '<div class="info-col" style="text-align:left;"><b>' + arrivalTxt + '</b></div>' +
-            '<div class="info-col" style="text-align:right;"><b>' + departureTxt + '</b></div>' +
-          '</div>' +
-          '<table class="dtr-table">' +
-            '<thead>' +
-              '<tr><th rowspan="2" class="day-col">Day</th><th colspan="2">A.M.</th><th colspan="2">P.M.</th><th colspan="2">Undertime</th></tr>' +
-              '<tr><th class="time-col">Arrival</th><th class="time-col">Departure</th><th class="time-col">Arrival</th><th class="time-col">Departure</th><th class="ut-col">Hours</th><th class="ut-col">Mins.</th></tr>' +
-            '</thead>' +
-            '<tbody>' + rowsHTML + '</tbody>' +
-            '<tfoot>' +
-              '<tr><td colspan="5" style="text-align:right; font-weight:bold; padding-right:5px;">TOTAL UNDERTIME</td><td style="font-weight:bold;">' + totalUTH + '</td><td style="font-weight:bold;">' + totalUTM + '</td></tr>' +
-              '<tr><td colspan="7" style="text-align:left; font-size:7px; padding:3px;"><b>Leave:</b> &nbsp; VL - _____ &nbsp; SL - _____ &nbsp; SpL - _____ &nbsp; UT - _____</td></tr>' +
-            '</tfoot>' +
-          '</table>' +
-        '</div>' +
-        '<div class="dtr-footer">' +
-          '<div class="certify-text">I certify on my honor that the above is correct of the hours of work performed. Record of which was made daily at the time of arrival and departure from the office.</div>' +
-          '<div class="signature-area">' +
-            '<div class="signature-block">' +
-              '<div class="signature-name">' + emp.name + '</div>' +
-              '<div class="signature-title">Employee Signature</div>' +
-            '</div>' +
-            '<div class="verified-block">' +
-              '<div class="verified-line">VERIFIED as to the prescribed office hours.<br><br><br></div>' +
-              '<div class="signature-name">ELENITA PAULINA R. CAÑETE</div>' +
-              '<div class="signature-title">OIC-Regional Director</div>' +
-            '</div>' +
-          '</div>' +
-        '</div>' +
-      '</div>';
+    R.formKey = currentFormKey();
+    LAST_RENDER = R;
+    RENDER_FRESH = true;
+    generatePrint(R);
+  }
 
-    document.getElementById("print-area").innerHTML = singleCopyHTML + singleCopyHTML;
-    document.getElementById("dtrStatus").textContent = "✅ Generating Print Preview. " + (entryStatus || "");
-    document.getElementById("dtrStatus").style.color = (entryStatus && entryStatus.indexOf("No OB/") === 0) || (entryStatus && entryStatus.indexOf("Loaded ") === 0 && entryStatus.indexOf("none matched") !== -1) ? "#9b1c1c" : "#1c8a4b";
+  /* ═══ EXPORT: bulk builder — fetches shared data ONCE, then loops employees ═══ */
+  async function buildAllEmployees(start, end) {
+    var msg = document.getElementById("dtrStatus");
+    try {
+      /* Shared data fetched once. */
+      msg.textContent = "⏳ Loading shared skeletal / travel / entries / holidays…";
+      var shared = await Promise.all([fetchSkeletal(), fetchTravelOrders(), fetchEntries(), fetchHolidays()]);
+      var preloaded = {
+        skeletalByWeek: shared[0] || {},
+        travelOrders: shared[1] || [],
+        fetchedEntries: Array.isArray(shared[2]) ? shared[2] : [],
+        holidaysList: Array.isArray(shared[3]) ? shared[3] : []
+      };
 
-    /* ═══ EXPORT: enable PDF + Excel buttons once the render is ready ═══ */
-    setExportEnabled(true);
-    /* ═══ /EXPORT ═══ */
+      var renders = [];
+      var failedTotal = 0;
+      for (var i = 0; i < employees.length; i++) {
+        var emp = employees[i];
+        msg.textContent = "⏳ Building DTR " + (i + 1) + " / " + employees.length + ": " + emp.name + "…";
+        var R = await computeOneDTR(emp, start, end, preloaded);
+        failedTotal += (R.failedDates.length || 0);
+        renders.push(R);
+      }
+
+      var bundle = {
+        renders: renders,
+        period: renders.length ? renders[0].period : "",
+        formKey: currentFormKey()
+      };
+      LAST_RENDER = bundle;
+      RENDER_FRESH = true;
+
+      /* Build print area with all pages (one page per employee). */
+      document.getElementById("print-area").innerHTML = renders.map(function(R) {
+        return '<div class="dtr-page">' + renderTwoCopies(R) + '</div>';
+      }).join("");
+
+      msg.textContent = "✅ Built " + renders.length + " DTR(s)" +
+        (failedTotal ? " (" + failedTotal + " date(s) failed to load across employees)" : "") +
+        ". Use 📄 Download All PDFs or 📊 Download All Excel.";
+      msg.style.color = "#1c8a4b";
+
+      refreshButtons();
+
+      /* Auto-open print preview just like single mode. */
+      setTimeout(function() { window.print(); }, 200);
+    } catch (err) {
+      msg.textContent = "⚠ Bulk build failed: " + (err && err.message ? err.message : err);
+      msg.style.color = "#9b1c1c";
+    }
+  }
+
+  function generatePrint(R) {
+    document.getElementById("print-area").innerHTML = '<div class="dtr-page">' + renderTwoCopies(R) + '</div>';
+    document.getElementById("dtrStatus").textContent = "✅ Generating Print Preview. " + (R.entryStatus || "");
+    document.getElementById("dtrStatus").style.color =
+      (R.entryStatus && R.entryStatus.indexOf("No OB/") === 0) ||
+      (R.entryStatus && R.entryStatus.indexOf("Loaded ") === 0 && R.entryStatus.indexOf("none matched") !== -1)
+        ? "#9b1c1c" : "#1c8a4b";
+
+    refreshButtons();
 
     setTimeout(function() { window.print(); }, 200);
   }
@@ -1141,10 +1410,13 @@ document.addEventListener("DOMContentLoaded", function () {
   fetchEmployees().then(function(list) {
     employees = (list && list.length) ? list : FALLBACK_EMPLOYEES.slice();
     populateDropdown();
-    printBtn.disabled = false;
+    refreshButtons();
   });
   // Warm the holiday cache so the first print is fast
   fetchHolidays().then(function(list){ HOLIDAYS_CACHE = list; });
+
+  // Initialize button state.
+  refreshButtons();
 });
 </script>
 </body>
