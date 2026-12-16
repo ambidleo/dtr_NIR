@@ -55,12 +55,10 @@
   #fatal { display:none; background:#fde7e7; color:#9b1c1c; padding:12px; border-radius:10px; margin-bottom:14px; white-space:pre-wrap; font-family:monospace; border:1px solid #f3bcbc; font-size:13px; }
   #print-area { display: none; }
 
-  /* Secondary + modal styles */
   .secondary { background:#fff; color:#003087; border:1.5px solid #c9d8ec; border-radius:10px;
     padding:10px 14px; font-size:13px; font-weight:700; cursor:pointer; transition:.15s; }
   .secondary:hover { background:#0038A8; color:#fff; border-color:#0038A8; }
 
-  /* ═══ EXPORT: button row + PDF/Excel button styles ═══ */
   .export-row { display:flex; gap:12px; margin-top:12px; flex-wrap:wrap; }
   .export-row button { flex:1; min-width:180px; }
   .btn-pdf { background:linear-gradient(135deg,#b02a2a 0%,#d94a4a 100%); color:#fff; border:0;
@@ -75,7 +73,6 @@
   .btn-excel:hover { filter:brightness(1.06); }
   .btn-excel:active { transform:translateY(1px); }
   .btn-excel:disabled { opacity:.55; cursor:not-allowed; filter:none; }
-  /* ═══ /EXPORT ═══ */
 
   .modal-overlay { position:fixed; inset:0; background:rgba(14,24,37,.55); display:none;
     align-items:flex-start; justify-content:center; z-index:100; padding:24px; overflow-y:auto; }
@@ -110,9 +107,16 @@
 
   @media print {
     @page { size: 13in 8.5in landscape; margin: 0.3in; }
-    body { background:#fff; margin:0; padding:0; }
+    html, body { background:#fff; margin:0; padding:0; }
     header, .wrap, #fatal, .modal-overlay, #holiday-modal { display:none !important; }
-    #print-area { display:flex; flex-direction:row; justify-content:space-between; align-items:stretch; width:100%; gap:10px; font-family:Arial, sans-serif; color:#000; }
+
+    /* FIX: use block layout so multiple .dtr-page children can page-break. */
+    #print-area { display:block !important; width:100%; font-family:Arial, sans-serif; color:#000; }
+
+    .dtr-page { display:flex; flex-direction:row; justify-content:space-between; align-items:stretch;
+                width:100%; gap:10px; page-break-inside:avoid; break-inside:avoid; }
+    .dtr-page + .dtr-page { page-break-before:always; break-before:page; }
+
     .dtr-copy { flex:1; font-size:8px; display:flex; flex-direction:column; justify-content:space-between; }
     .dtr-header { display:flex; align-items:flex-start; gap:5px; text-align:center; margin-bottom:5px; line-height:1.1; }
     .dtr-print-logo { display:block; width:34px; height:34px; object-fit:contain; flex:0 0 34px; }
@@ -155,10 +159,6 @@
     .signature-title { border-top:1px solid #000; padding-top:2px; font-size:8px; }
     .verified-block { text-align:center; width:60%; }
     .verified-line { font-size:8px; font-style:italic; margin-bottom:6px; }
-    /* ═══ EXPORT: page break between bulk employees ═══ */
-    .dtr-page { display:flex; flex-direction:row; justify-content:space-between; align-items:stretch; width:100%; gap:10px; }
-    .dtr-page + .dtr-page { page-break-before: always; break-before: page; }
-    /* ═══ /EXPORT ═══ */
   }
 </style>
 </head>
@@ -227,12 +227,10 @@
 
     <button type="button" class="primary" id="btn-print" disabled>🖨️ Generate &amp; Print DTR</button>
 
-    <!-- ═══ EXPORT: PDF + Excel buttons ═══ -->
     <div class="export-row">
       <button type="button" class="btn-pdf"   id="btn-pdf"   disabled>📄 Download PDF</button>
       <button type="button" class="btn-excel" id="btn-excel" disabled>📊 Download Excel (.xls)</button>
     </div>
-    <!-- ═══ /EXPORT ═══ -->
 
     <div id="dtrStatus">
       ⚠️ <b>Note:</b> In the print dialog, set Layout to <b>Landscape</b> and Paper Size to <b>Long / Legal</b>.<br>
@@ -247,7 +245,6 @@
 
 <div id="print-area"></div>
 
-<!-- HOLIDAY MODAL -->
 <div id="holiday-modal" class="modal-overlay" aria-hidden="true">
   <div class="modal">
     <div class="modal-head">
@@ -308,11 +305,7 @@ var FALLBACK_EMPLOYEES = [
 ];
 
 var employees = FALLBACK_EMPLOYEES.slice();
-
-/* Holiday cache (loaded from Google Sheets) */
 var HOLIDAYS_CACHE = [];
-
-/* ═══ EXPORT: sentinel value for "All Employees" ═══ */
 var ALL_EMPLOYEES = "__ALL__";
 
 function pad2(n) { return String(n).padStart(2, '0'); }
@@ -342,11 +335,7 @@ function parseMins(t) {
   return h * 60 + m;
 }
 
-/* ─── Time constants (minutes from midnight) ─── */
-var AM_START     = 7 * 60;
-var SKELETAL_FRI = 8 * 60;
-var AM_CUTOFF    = 12 * 60;
-var PM_START     = 13 * 60;
+var AM_START = 7 * 60, SKELETAL_FRI = 8 * 60, AM_CUTOFF = 12 * 60, PM_START = 13 * 60;
 
 function calculateLateMinutes(amIn, isSkeletal, isFridayDay) {
   var inM = parseMins(amIn);
@@ -354,19 +343,11 @@ function calculateLateMinutes(amIn, isSkeletal, isFridayDay) {
   var expectedStart = (isSkeletal && isFridayDay) ? SKELETAL_FRI : AM_START;
   return Math.max(0, inM - expectedStart);
 }
-
 function calculateScheduleUndertime(amIn, amOut, pmIn, pmOut, isSkeletal, isFridayDay) {
-  var outM = parseMins(amOut);
-  var pmInM = parseMins(pmIn);
-  var pmOutM = parseMins(pmOut);
-
+  var outM = parseMins(amOut), pmInM = parseMins(pmIn), pmOutM = parseMins(pmOut);
   var targetPmOut = 16 * 60;
-  if (isSkeletal && isFridayDay) {
-    targetPmOut = 17 * 60;
-  } else if (!isSkeletal) {
-    targetPmOut = 18 * 60;
-  }
-
+  if (isSkeletal && isFridayDay) targetPmOut = 17 * 60;
+  else if (!isSkeletal) targetPmOut = 18 * 60;
   var ut = 0;
   if (outM !== null && outM < 720) ut += (720 - outM);
   if (pmInM !== null && pmInM > 780) ut += (pmInM - 780);
@@ -374,93 +355,49 @@ function calculateScheduleUndertime(amIn, amOut, pmIn, pmOut, isSkeletal, isFrid
   return ut;
 }
 
-/* ─── HOLIDAYS (from Google Sheets) ─── */
 function fetchHolidays() {
   return new Promise(function(resolve) {
     var cbName = "jsonp_hol_" + Math.random().toString(36).slice(2);
     var script = document.createElement("script");
     var done = false;
-    function finish(r) {
-      if (done) return; done = true; clearTimeout(timer);
-      if (script.parentNode) script.parentNode.removeChild(script);
-      delete window[cbName];
-      resolve(r || []);
-    }
-    window[cbName] = function(data) {
-      if (data && data.success && Array.isArray(data.data)) finish(data.data);
-      else finish([]);
-    };
+    function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); delete window[cbName]; resolve(r || []); }
+    window[cbName] = function(data) { if (data && data.success && Array.isArray(data.data)) finish(data.data); else finish([]); };
     script.onerror = function() { finish([]); };
     var timer = setTimeout(function() { finish([]); }, 12000);
     script.src = API_URL + "?action=getHolidays&callback=" + cbName;
     document.body.appendChild(script);
   });
 }
-
 function findHolidayOn(dateStr) {
-  for (var i = 0; i < HOLIDAYS_CACHE.length; i++) {
-    if (HOLIDAYS_CACHE[i].date === dateStr) return HOLIDAYS_CACHE[i];
-  }
+  for (var i = 0; i < HOLIDAYS_CACHE.length; i++) if (HOLIDAYS_CACHE[i].date === dateStr) return HOLIDAYS_CACHE[i];
   return null;
 }
-
-/* Fire-and-forget POST via hidden iframe (bypasses CORS) */
 function postToSheet_(action, params, onDone) {
   var iframeName = "post_" + Math.random().toString(36).slice(2);
   var iframe = document.createElement("iframe");
-  iframe.name = iframeName;
-  iframe.style.display = "none";
-  document.body.appendChild(iframe);
-
+  iframe.name = iframeName; iframe.style.display = "none"; document.body.appendChild(iframe);
   var form = document.createElement("form");
-  form.method = "POST";
-  form.action = API_URL;
-  form.target = iframeName;
-  form.style.display = "none";
-
-  var pAction = document.createElement("input");
-  pAction.type = "hidden"; pAction.name = "action"; pAction.value = action;
-  form.appendChild(pAction);
-
+  form.method = "POST"; form.action = API_URL; form.target = iframeName; form.style.display = "none";
+  var pAction = document.createElement("input"); pAction.type = "hidden"; pAction.name = "action"; pAction.value = action; form.appendChild(pAction);
   Object.keys(params || {}).forEach(function(k){
-    var inp = document.createElement("input");
-    inp.type = "hidden"; inp.name = k; inp.value = params[k];
-    form.appendChild(inp);
+    var inp = document.createElement("input"); inp.type = "hidden"; inp.name = k; inp.value = params[k]; form.appendChild(inp);
   });
-
-  document.body.appendChild(form);
-  form.submit();
-
-  setTimeout(function(){
-    if (form.parentNode) form.parentNode.removeChild(form);
-    if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-    if (typeof onDone === "function") onDone();
-  }, 2500);
+  document.body.appendChild(form); form.submit();
+  setTimeout(function(){ if (form.parentNode) form.parentNode.removeChild(form); if (iframe.parentNode) iframe.parentNode.removeChild(iframe); if (typeof onDone === "function") onDone(); }, 2500);
 }
+function saveHolidaysRemote(list, onDone) { HOLIDAYS_CACHE = list.slice(); postToSheet_("saveHolidays", { payload: JSON.stringify(list) }, onDone); }
 
-function saveHolidaysRemote(list, onDone) {
-  HOLIDAYS_CACHE = list.slice();
-  postToSheet_("saveHolidays", { payload: JSON.stringify(list) }, onDone);
-}
-
-/* ─── Other fetchers ─── */
 function fetchEmployees() {
   return new Promise(function(resolve) {
     var cbName = "jsonp_gen_emp_" + Math.random().toString(36).slice(2);
-    var script = document.createElement("script");
-    var done = false;
-    function finish(r) {
-      if (done) return; done = true; clearTimeout(timer);
-      if (script.parentNode) script.parentNode.removeChild(script);
-      delete window[cbName];
-      resolve(r);
-    }
+    var script = document.createElement("script"); var done = false;
+    function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); delete window[cbName]; resolve(r); }
     window[cbName] = function(data) {
       if (data && data.success && Array.isArray(data.data)) {
         var cleaned = data.data.filter(function(e){ return e && e.code && e.name; })
           .map(function(e){ return { code: String(e.code).padStart(2,"0"), name: String(e.name) }; });
         finish(cleaned);
-      } else { finish(null); }
+      } else finish(null);
     };
     script.onerror = function() { finish(null); };
     var timer = setTimeout(function() { finish(null); }, 12000);
@@ -468,88 +405,50 @@ function fetchEmployees() {
     document.body.appendChild(script);
   });
 }
-
 function fetchSkeletal() {
   return new Promise(function(resolve) {
     var cbName = "jsonp_skelgen_" + Math.random().toString(36).slice(2);
-    var script = document.createElement("script");
-    var done = false;
-    function finish(r) {
-      if (done) return; done = true; clearTimeout(timer);
-      if (script.parentNode) script.parentNode.removeChild(script);
-      delete window[cbName];
-      resolve(r || {});
-    }
-    window[cbName] = function(data) {
-      if (data && data.success && data.data) finish(data.data);
-      else finish({});
-    };
+    var script = document.createElement("script"); var done = false;
+    function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); delete window[cbName]; resolve(r || {}); }
+    window[cbName] = function(data) { if (data && data.success && data.data) finish(data.data); else finish({}); };
     script.onerror = function() { finish({}); };
     var timer = setTimeout(function() { finish({}); }, 12000);
     script.src = API_URL + "?action=getSkeletal&callback=" + cbName;
     document.body.appendChild(script);
   });
 }
-
 function fetchTravelOrders() {
   return new Promise(function(resolve) {
     var cbName = "jsonp_travelgen_" + Math.random().toString(36).slice(2);
-    var script = document.createElement("script");
-    var done = false;
-    function finish(r) {
-      if (done) return; done = true; clearTimeout(timer);
-      if (script.parentNode) script.parentNode.removeChild(script);
-      delete window[cbName];
-      resolve(r || []);
-    }
-    window[cbName] = function(data) {
-      if (data && data.success && Array.isArray(data.data)) finish(data.data);
-      else finish([]);
-    };
+    var script = document.createElement("script"); var done = false;
+    function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); delete window[cbName]; resolve(r || []); }
+    window[cbName] = function(data) { if (data && data.success && Array.isArray(data.data)) finish(data.data); else finish([]); };
     script.onerror = function() { finish([]); };
     var timer = setTimeout(function() { finish([]); }, 12000);
     script.src = API_URL + "?action=getTravelOrders&callback=" + cbName;
     document.body.appendChild(script);
   });
 }
-
 function fetchEntries() {
   return new Promise(function(resolve) {
     var cbName = "jsonp_entries_" + Math.random().toString(36).slice(2);
-    var script = document.createElement("script");
-    var done = false;
-    function finish(r) {
-      if (done) return; done = true; clearTimeout(timer);
-      if (script.parentNode) script.parentNode.removeChild(script);
-      delete window[cbName];
-      resolve(r || []);
-    }
-    window[cbName] = function(data) {
-      if (data && data.success && Array.isArray(data.data)) finish(data.data);
-      else finish([]);
-    };
+    var script = document.createElement("script"); var done = false;
+    function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); delete window[cbName]; resolve(r || []); }
+    window[cbName] = function(data) { if (data && data.success && Array.isArray(data.data)) finish(data.data); else finish([]); };
     script.onerror = function() { finish([]); };
     var timer = setTimeout(function() { finish([]); }, 12000);
     script.src = API_URL + "?action=getEntries&callback=" + cbName;
     document.body.appendChild(script);
   });
 }
-
 function loadSkeletalLegacy() {
-  try {
-    var arr = JSON.parse(localStorage.getItem(LEGACY_KEY) || "[]");
-    var set = {};
-    if (Array.isArray(arr)) arr.forEach(function(c){ set[c] = true; });
-    return set;
-  } catch(e) { return {}; }
+  try { var arr = JSON.parse(localStorage.getItem(LEGACY_KEY) || "[]"); var set = {}; if (Array.isArray(arr)) arr.forEach(function(c){ set[c] = true; }); return set; }
+  catch(e) { return {}; }
 }
 function isFriday(y, m, d) { return new Date(y, m, d).getDay() === 5; }
-
 function getLastDayOfMonth(year, monthIndex) { return new Date(year, monthIndex + 1, 0).getDate(); }
 function applyCutoff(cutoff, refDate) {
-  var y = refDate.getFullYear(), m = refDate.getMonth();
-  var last = getLastDayOfMonth(y, m);
-  var sD, eD;
+  var y = refDate.getFullYear(), m = refDate.getMonth(); var last = getLastDayOfMonth(y, m); var sD, eD;
   if (cutoff === "1") { sD = 1; eD = 15; }
   else if (cutoff === "2") { sD = 16; eD = last; }
   else { sD = 1; eD = last; }
@@ -558,7 +457,6 @@ function applyCutoff(cutoff, refDate) {
   document.getElementById("period").value = MONTH_NAMES[m] + " " + sD + "-" + eD + ", " + y;
 }
 function cutoffForDay(day) { return day <= 15 ? "1" : "2"; }
-
 var MONTH_NAMES = ["January","February","March","April","May","June","July","August","September","October","November","December"];
 
 document.addEventListener("DOMContentLoaded", function () {
@@ -573,24 +471,19 @@ document.addEventListener("DOMContentLoaded", function () {
   var includeChk = document.getElementById("includeEntries");
   var includeHolChk = document.getElementById("includeHolidays");
 
-  /* ═══ EXPORT: snapshot(s) of last generated DTR(s) ═══
-     LAST_RENDER is either:
-       - a single render object (single employee), or
-       - an array of render objects (bulk "All Employees").
-     RENDER_FRESH marks whether it matches the current form state. */
-  var LAST_RENDER = null;
+  /* ═══ EXPORT STATE ═══
+     LAST_BUNDLE is ALWAYS an array of render objects — even for single employee.
+     That way single + bulk go through exactly ONE code path. */
+  var LAST_BUNDLE = null;      // [ {emp, rowsHTML, totalUT, ...}, ... ]
   var RENDER_FRESH = false;
+  var RENDER_FORMKEY = null;
 
   function currentFormKey() {
-    return [
-      sel.value, startInput.value, endInput.value,
-      periodInput.value.trim(),
-      includeChk.checked ? "1" : "0",
-      includeHolChk.checked ? "1" : "0"
-    ].join("|");
+    return [sel.value, startInput.value, endInput.value, periodInput.value.trim(),
+            includeChk.checked ? "1" : "0", includeHolChk.checked ? "1" : "0"].join("|");
   }
-
   function isBulkSelected() { return sel.value === ALL_EMPLOYEES; }
+  function isBulkBundle() { return !!(LAST_BUNDLE && LAST_BUNDLE.length > 1); }
 
   function refreshButtons() {
     var hasEmp = !!sel.value;
@@ -603,12 +496,14 @@ document.addEventListener("DOMContentLoaded", function () {
     var ready = hasEmp && hasDates && sameMonth;
     printBtn.disabled = !ready;
 
-    var fresh = ready && RENDER_FRESH && LAST_RENDER && LAST_RENDER.formKey === currentFormKey();
+    var fresh = ready && RENDER_FRESH && LAST_BUNDLE && RENDER_FORMKEY === currentFormKey();
     pdfBtn.disabled = !fresh;
     excelBtn.disabled = !fresh;
 
-    /* Update button labels when bulk is selected. */
-    if (isBulkSelected()) {
+    if (isBulkBundle()) {
+      pdfBtn.textContent   = "📄 Download All PDFs (" + LAST_BUNDLE.length + ")";
+      excelBtn.textContent = "📊 Download All Excel (" + LAST_BUNDLE.length + ")";
+    } else if (isBulkSelected()) {
       pdfBtn.textContent   = "📄 Download All PDFs";
       excelBtn.textContent = "📊 Download All Excel";
     } else {
@@ -616,31 +511,24 @@ document.addEventListener("DOMContentLoaded", function () {
       excelBtn.textContent = "📊 Download Excel (.xls)";
     }
   }
+  function onFormChanged() { RENDER_FRESH = false; refreshButtons(); }
 
-  function onFormChanged() {
-    RENDER_FRESH = false;
-    refreshButtons();
-  }
-
-  /* ═══ EXPORT: PDF renderer — SAME print CSS as the printed DTR ═══ */
+  /* ═══ PDF ═══ */
   function downloadPDF() {
-    if (!LAST_RENDER) return;
+    if (!LAST_BUNDLE || !LAST_BUNDLE.length) return;
     var msg = document.getElementById("dtrStatus");
     var prev = msg.textContent;
+    var isBulk = LAST_BUNDLE.length > 1;
 
-    if (Array.isArray(LAST_RENDER.renders)) {
-      /* Bulk: one page per employee, two copies each. */
-      msg.textContent = "📄 Opening bulk PDF save dialog (" + LAST_RENDER.renders.length + " employees)…";
-      msg.style.color = "#003087";
-      var pagesHTML = LAST_RENDER.renders.map(function(R) {
-        return '<div class="dtr-page">' + renderTwoCopies(R) + '</div>';
-      }).join("");
-      document.getElementById("print-area").innerHTML = pagesHTML;
-    } else {
-      msg.textContent = "📄 Opening PDF save dialog… (choose 'Save as PDF' as the destination)";
-      msg.style.color = "#003087";
-      document.getElementById("print-area").innerHTML = '<div class="dtr-page">' + renderTwoCopies(LAST_RENDER) + '</div>';
-    }
+    msg.textContent = isBulk
+      ? "📄 Opening bulk PDF dialog (" + LAST_BUNDLE.length + " employees — choose 'Save as PDF')…"
+      : "📄 Opening PDF save dialog… (choose 'Save as PDF' as the destination)";
+    msg.style.color = "#003087";
+
+    /* Rebuild #print-area so every employee is its own .dtr-page (with page-break). */
+    document.getElementById("print-area").innerHTML = LAST_BUNDLE.map(function(R) {
+      return '<div class="dtr-page">' + renderTwoCopies(R) + '</div>';
+    }).join("");
 
     setTimeout(function () {
       window.print();
@@ -648,46 +536,27 @@ document.addEventListener("DOMContentLoaded", function () {
     }, 150);
   }
 
-  /* ═══ EXPORT: Excel renderer — single or multi-sheet ═══ */
-  function workbookForRenders(renders) {
-    var sheetXml = renders.map(function(R, idx) {
-      var title = excelSheetName(R.emp, idx);
-      return '<x:ExcelWorksheet><x:Name>' + xmlEscape(title) + '</x:Name>' +
-             '<x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet>';
-    }).join("");
-
-    var bodyHTML = renders.map(function(R, idx) {
-      return R._excelHTML;
-    }).join('<br><br>');
-
-    return '<html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
-           'xmlns:x="urn:schemas-microsoft-com:office:excel" ' +
-           'xmlns="http://www.w3.org/TR/REC-html40">' +
-      '<head><meta charset="UTF-8">' +
-        '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets>' +
-          sheetXml +
-        '</x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->' +
-      '</head><body>' + bodyHTML + '</body></html>';
-  }
-
+  /* ═══ EXCEL ═══ */
   function xmlEscape(s) {
     return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;").replace(/'/g, "&apos;");
   }
-
-  /* Excel sheet names: max 31 chars, no []:*?/\\ */
-  function excelSheetName(emp, idx) {
-    var raw = (emp.code ? emp.code + "_" : "") + (emp.name || ("Employee" + (idx+1)));
-    raw = raw.replace(/[\[\]\:\*\?\/\\]/g, " ").replace(/\s+/g, " ").trim();
-    if (raw.length > 31) raw = raw.substring(0, 31);
-    if (!raw) raw = "Employee" + (idx+1);
-    return raw;
+  function makeUniqueSheetName(base, used) {
+    var clean = String(base || "Employee").replace(/[\[\]\:\*\?\/\\]/g, " ").replace(/\s+/g, " ").trim();
+    if (!clean) clean = "Employee";
+    var name = clean.substring(0, 31);
+    var i = 1;
+    while (used[name.toLowerCase()]) {
+      var suffix = "_" + (++i);
+      name = clean.substring(0, 31 - suffix.length) + suffix;
+    }
+    used[name.toLowerCase()] = true;
+    return name;
   }
 
-  /* Build the HTML fragment that Excel will treat as ONE worksheet for one render. */
-  function buildExcelSheetHTML(R) {
-    var emp = R.emp;
-    var dtrRows = R.rowsHTML
+  /* Convert the DTR rows HTML to inline-styled HTML Excel understands. */
+  function excelizeRows(rowsHTML) {
+    return rowsHTML
       .replace(/class="holiday-day"/g,   'style="background:#fde7e7;color:#9b1c1c;font-weight:bold;"')
       .replace(/class="holiday-row"/g,   'style="background:#fde7e7;color:#9b1c1c;"')
       .replace(/class="travel-row"/g,    'style="background:#e8f0ff;color:#0d2a5c;"')
@@ -697,8 +566,15 @@ document.addEventListener("DOMContentLoaded", function () {
       .replace(/class="weekend-row"/g,   'style="background:#ffffff;color:#444;"')
       .replace(/class="op-cell op-label"/g, 'style="background:#dfe3e9;color:#7a8597;"')
       .replace(/class="op-cell"/g,       'style="background:#dfe3e9;color:#7a8597;"');
+  }
 
-    var headerHTML =
+  /* Build ONE sheet's HTML table set for a single render. */
+  function buildSheetTables(R) {
+    var emp = R.emp;
+    var dtrRows = excelizeRows(R.rowsHTML);
+    var typeTxt = R.empIsSkeletal ? "Skeletal Workforce" : "Regular (Non-Skeletal)";
+
+    var header =
       '<table border="1" cellspacing="0" cellpadding="4" style="border-collapse:collapse;font-family:Arial;font-size:11px;">' +
         '<tr><td colspan="7" style="text-align:center;font-weight:bold;">Republic of the Philippines</td></tr>' +
         '<tr><td colspan="7" style="text-align:center;font-weight:bold;">DEPARTMENT OF HUMAN SETTLEMENTS AND URBAN DEVELOPMENT</td></tr>' +
@@ -706,10 +582,10 @@ document.addEventListener("DOMContentLoaded", function () {
         '<tr><td colspan="7" style="text-align:center;font-weight:bold;">CSC Form No. 48 — DAILY TIME RECORD</td></tr>' +
         '<tr><td colspan="2"><b>Name:</b></td><td colspan="5">' + escapeHtml(emp.name) + '</td></tr>' +
         '<tr><td colspan="2"><b>For the period:</b></td><td colspan="5">' + escapeHtml(R.period) + '</td></tr>' +
-        '<tr><td colspan="2"><b>Employee Type:</b></td><td colspan="5">' + (R.empIsSkeletal ? "Skeletal Workforce" : "Regular (Non-Skeletal)") + '</td></tr>' +
-      '</table><br>';
+        '<tr><td colspan="2"><b>Employee Type:</b></td><td colspan="5">' + typeTxt + '</td></tr>' +
+      '</table>';
 
-    var tableHTML =
+    var table =
       '<table border="1" cellspacing="0" cellpadding="3" style="border-collapse:collapse;font-family:Arial;font-size:11px;">' +
         '<tr style="background:#0038A8;color:#fff;font-weight:bold;text-align:center;">' +
           '<td rowspan="2">Day</td><td colspan="2">A.M.</td><td colspan="2">P.M.</td><td colspan="2">Undertime</td>' +
@@ -722,24 +598,23 @@ document.addEventListener("DOMContentLoaded", function () {
           '<td style="font-weight:bold;">0</td><td style="font-weight:bold;">' + R.totalUT + '</td></tr>' +
       '</table>';
 
-    var summaryHTML =
+    var summary =
       '<table border="1" cellspacing="0" cellpadding="4" style="border-collapse:collapse;font-family:Arial;font-size:11px;">' +
         '<tr style="background:#0038A8;color:#fff;font-weight:bold;"><td colspan="2">DTR SUMMARY</td></tr>' +
         '<tr><td><b>Employee</b></td><td>' + escapeHtml(emp.code + " — " + emp.name) + '</td></tr>' +
         '<tr><td><b>Period</b></td><td>' + escapeHtml(R.period) + '</td></tr>' +
         '<tr><td><b>Start Date</b></td><td>' + escapeHtml(R.start) + '</td></tr>' +
         '<tr><td><b>End Date</b></td><td>' + escapeHtml(R.end) + '</td></tr>' +
-        '<tr><td><b>Employee Type</b></td><td>' + (R.empIsSkeletal ? "Skeletal Workforce" : "Regular (Non-Skeletal)") + '</td></tr>' +
+        '<tr><td><b>Employee Type</b></td><td>' + typeTxt + '</td></tr>' +
         '<tr><td><b>Total Undertime (mins)</b></td><td>' + R.totalUT + '</td></tr>' +
         '<tr><td><b>Entry Status</b></td><td>' + escapeHtml(R.entryStatus || "") + '</td></tr>' +
         '<tr><td><b>Generated</b></td><td>' + escapeHtml(new Date().toLocaleString()) + '</td></tr>' +
       '</table>';
 
-    return headerHTML + tableHTML + '<br><br>' + summaryHTML;
+    return header + "<br>" + table + "<br><br>" + summary;
   }
 
-  /* Build a combined "Overview" sheet for bulk exports. */
-  function buildOverviewSheetHTML(renders) {
+  function buildOverviewSheet(renders) {
     var rows = renders.map(function(R) {
       return '<tr>' +
         '<td>' + escapeHtml(R.emp.code) + '</td>' +
@@ -750,105 +625,103 @@ document.addEventListener("DOMContentLoaded", function () {
         '<td>' + R.totalUT + '</td>' +
       '</tr>';
     }).join("");
-
+    var grand = renders.reduce(function(a, r){ return a + (r.totalUT || 0); }, 0);
     return '<table border="1" cellspacing="0" cellpadding="4" style="border-collapse:collapse;font-family:Arial;font-size:11px;">' +
       '<tr><td colspan="6" style="text-align:center;font-weight:bold;">DEPARTMENT OF HUMAN SETTLEMENTS AND URBAN DEVELOPMENT — Negros Island Region</td></tr>' +
       '<tr><td colspan="6" style="text-align:center;font-weight:bold;">DTR BULK EXPORT — ' + escapeHtml(renders.length ? renders[0].period : "") + '</td></tr>' +
       '<tr style="background:#0038A8;color:#fff;font-weight:bold;">' +
         '<td>Code</td><td>Name</td><td>Type</td><td>Start</td><td>End</td><td>Total UT (mins)</td>' +
-      '</tr>' +
-      rows +
-      '<tr><td colspan="5" style="text-align:right;font-weight:bold;">GRAND TOTAL</td>' +
-        '<td style="font-weight:bold;">' + renders.reduce(function(a,r){ return a + (r.totalUT||0); }, 0) + '</td></tr>' +
+      '</tr>' + rows +
+      '<tr><td colspan="5" style="text-align:right;font-weight:bold;">GRAND TOTAL</td><td style="font-weight:bold;">' + grand + '</td></tr>' +
     '</table>';
   }
 
+  /* Wrap one sheet's HTML as an Excel worksheet. Excel reads the ORDER of
+     <x:ExcelWorksheet> elements and matches them to the ORDER of top-level
+     <table> groups separated by nothing-but-worksheet-boundaries.
+     The reliable trick: each sheet is ONE <div> at top level in <body>,
+     Excel splits by <x:ExcelWorksheet> count in order. */
+  function wrapSheet(name, innerHtml) {
+    /* Using a table-per-sheet container. Excel assigns each <x:ExcelWorksheet> 
+       in order; body content is distributed top-to-bottom across the sheets.
+       To keep each sheet's multiple <table>s together, we must place them 
+       consecutively — Excel treats each top-level element boundary as a cue.
+       The safest pattern: one outer <table> that stacks the inner tables via rows. */
+    return '<div data-sheet="' + xmlEscape(name) + '">' + innerHtml + '</div>';
+  }
+
   function downloadExcel() {
-    if (!LAST_RENDER) return;
+    if (!LAST_BUNDLE || !LAST_BUNDLE.length) return;
+    var renders = LAST_BUNDLE;
     var msg = document.getElementById("dtrStatus");
+    var isBulk = renders.length > 1;
 
-    var renders;
-    if (Array.isArray(LAST_RENDER.renders)) {
-      renders = LAST_RENDER.renders.slice();
+    var usedNames = {};
+    var sheetDefs = [];   // { name, html }
+    var bodyParts = [];
+
+    if (isBulk) {
+      /* Overview sheet first. */
+      var ovName = makeUniqueSheetName("Overview", usedNames);
+      sheetDefs.push({ name: ovName });
+      bodyParts.push(buildOverviewSheet(renders));
+
+      renders.forEach(function(R, idx) {
+        var raw = (R.emp.code ? R.emp.code + "_" : "") + (R.emp.name || ("Employee" + (idx+1)));
+        var nm = makeUniqueSheetName(raw, usedNames);
+        sheetDefs.push({ name: nm });
+        bodyParts.push(buildSheetTables(R));
+      });
     } else {
-      renders = [LAST_RENDER];
+      sheetDefs.push({ name: "DTR" });
+      bodyParts.push(buildSheetTables(renders[0]));
     }
 
-    /* Precompute each render's Excel sheet HTML. */
-    renders.forEach(function(R) { R._excelHTML = buildExcelSheetHTML(R); });
+    var sheetXml = sheetDefs.map(function(s) {
+      return '<x:ExcelWorksheet><x:Name>' + xmlEscape(s.name) + '</x:Name>' +
+             '<x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet>';
+    }).join("");
 
-    var workbook, filename;
-
-    if (renders.length > 1) {
-      /* BULK: Overview + one sheet per employee. */
-      var overviewHTML = buildOverviewSheetHTML(renders);
-      var sheetXml =
-        '<x:ExcelWorksheet><x:Name>Overview</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet>' +
-        renders.map(function(R, idx) {
-          var title = excelSheetName(R.emp, idx);
-          return '<x:ExcelWorksheet><x:Name>' + xmlEscape(title) + '</x:Name>' +
-                 '<x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet>';
-        }).join("");
-      var bodyHTML = overviewHTML + renders.map(function(R) {
-        return '<br><br>' + R._excelHTML;
-      }).join("");
-      workbook =
-        '<html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
-              'xmlns:x="urn:schemas-microsoft-com:office:excel" ' +
-              'xmlns="http://www.w3.org/TR/REC-html40">' +
-          '<head><meta charset="UTF-8">' +
-            '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets>' + sheetXml + '</x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->' +
-          '</head><body>' + bodyHTML + '</body></html>';
-
-      var safePeriod = (renders[0].period || "").replace(/[^\w\s-]/g, "").replace(/\s+/g, "_");
-      filename = "DTR_ALL_" + renders.length + "emp_" + safePeriod + ".xls";
-
-      var blob = new Blob(["\ufeff" + workbook], { type: "application/vnd.ms-excel;charset=utf-8" });
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement("a");
-      a.href = url; a.download = filename;
-      document.body.appendChild(a); a.click();
-      setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 100);
-
-      msg.textContent = "✅ Excel downloaded: " + filename + " (" + renders.length + " sheets + Overview)";
-      msg.style.color = "#1c8a4b";
-      return;
-    }
-
-    /* SINGLE: two sheets (DTR + Summary) — original behavior. */
-    var R = renders[0];
-    var emp = R.emp;
-    var sheetXml2 =
-      '<x:ExcelWorksheet><x:Name>DTR</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet>' +
-      '<x:ExcelWorksheet><x:Name>Summary</x:Name><x:WorksheetOptions><x:DisplayGridlines/></x:WorksheetOptions></x:ExcelWorksheet>';
-    workbook =
+    var workbook =
       '<html xmlns:o="urn:schemas-microsoft-com:office:office" ' +
             'xmlns:x="urn:schemas-microsoft-com:office:excel" ' +
             'xmlns="http://www.w3.org/TR/REC-html40">' +
         '<head><meta charset="UTF-8">' +
-          '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets>' + sheetXml2 + '</x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->' +
-        '</head><body>' + R._excelHTML + '</body></html>';
+          '<!--[if gte mso 9]><xml><x:ExcelWorkbook><x:ExcelWorksheets>' +
+            sheetXml +
+          '</x:ExcelWorksheets></x:ExcelWorkbook></xml><![endif]-->' +
+        '</head><body>' +
+          bodyParts.join("") +
+        '</body></html>';
 
-    var safeName = (emp.name || "employee").replace(/[^\w\s-]/g, "").replace(/\s+/g, "_");
-    var safePeriod2 = (R.period || "").replace(/[^\w\s-]/g, "").replace(/\s+/g, "_");
-    filename = "DTR_" + emp.code + "_" + safeName + "_" + safePeriod2 + ".xls";
+    var filename;
+    if (isBulk) {
+      var safePeriod = (renders[0].period || "").replace(/[^\w\s-]/g, "").replace(/\s+/g, "_");
+      filename = "DTR_ALL_" + renders.length + "emp_" + safePeriod + ".xls";
+    } else {
+      var emp = renders[0].emp;
+      var safeName = (emp.name || "employee").replace(/[^\w\s-]/g, "").replace(/\s+/g, "_");
+      var safePeriod2 = (renders[0].period || "").replace(/[^\w\s-]/g, "").replace(/\s+/g, "_");
+      filename = "DTR_" + emp.code + "_" + safeName + "_" + safePeriod2 + ".xls";
+    }
 
-    var blob2 = new Blob(["\ufeff" + workbook], { type: "application/vnd.ms-excel;charset=utf-8" });
-    var url2 = URL.createObjectURL(blob2);
-    var a2 = document.createElement("a");
-    a2.href = url2; a2.download = filename;
-    document.body.appendChild(a2); a2.click();
-    setTimeout(function () { document.body.removeChild(a2); URL.revokeObjectURL(url2); }, 100);
+    var blob = new Blob(["\ufeff" + workbook], { type: "application/vnd.ms-excel;charset=utf-8" });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url; a.download = filename;
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { document.body.removeChild(a); URL.revokeObjectURL(url); }, 100);
 
-    msg.textContent = "✅ Excel file downloaded: " + filename;
+    msg.textContent = isBulk
+      ? "✅ Excel downloaded: " + filename + " (" + (renders.length + 1) + " sheets: Overview + " + renders.length + " employees)"
+      : "✅ Excel file downloaded: " + filename;
     msg.style.color = "#1c8a4b";
   }
 
   pdfBtn.addEventListener("click", downloadPDF);
   excelBtn.addEventListener("click", downloadExcel);
-  /* ═══ /EXPORT ═══ */
 
-  /* Any change in the form invalidates the previous render. */
+  /* Form change listeners */
   sel.addEventListener("change", onFormChanged);
   startInput.addEventListener("change", function() {
     if (startInput.value) {
@@ -877,12 +750,10 @@ document.addEventListener("DOMContentLoaded", function () {
       o.value = e.code; o.textContent = e.code + " — " + e.name;
       sel.appendChild(o);
     });
-    /* ═══ EXPORT: "All Employees" option ═══ */
     var allOpt = document.createElement("option");
     allOpt.value = ALL_EMPLOYEES;
     allOpt.textContent = "════ ALL EMPLOYEES (" + employees.length + ") — bulk export ════";
     sel.appendChild(allOpt);
-    /* ═══ /EXPORT ═══ */
     if (current && (current === ALL_EMPLOYEES || employees.some(function(e){ return e.code === current; }))) sel.value = current;
     refreshButtons();
   }
@@ -904,21 +775,15 @@ document.addEventListener("DOMContentLoaded", function () {
     } else {
       msg.textContent = "⏳ Fetching skeletal, travel, holidays & OB/TO/RSO data…";
       msg.style.color = "#003087";
-      buildDTR(code, start, end);
+      buildSingle(code, start, end);
     }
   });
 
   function fetchDateDataJSONP(dateStr) {
     return new Promise(function(resolve) {
       var cbName = "jsonp_dtr_" + Math.round(1000000 * Math.random());
-      var script = document.createElement("script");
-      var done = false;
-      function finish(r) {
-        if (done) return; done = true; clearTimeout(timer);
-        if (script.parentNode) script.parentNode.removeChild(script);
-        delete window[cbName];
-        resolve(r);
-      }
+      var script = document.createElement("script"); var done = false;
+      function finish(r) { if (done) return; done = true; clearTimeout(timer); if (script.parentNode) script.parentNode.removeChild(script); delete window[cbName]; resolve(r); }
       window[cbName] = function(data) { finish(data || { success: false, data: {} }); };
       script.onerror = function() { finish({ success: false, error: "Network error" }); };
       var timer = setTimeout(function() { finish({ success: false, error: "Timeout" }); }, 12000);
@@ -937,10 +802,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
   function renderHolidayList() {
     var list = HOLIDAYS_CACHE.slice().sort(function(a,b){ return a.date.localeCompare(b.date); });
-    if (!list.length) {
-      holList.innerHTML = '<div class="hol-empty">No holidays saved yet.</div>';
-      return;
-    }
+    if (!list.length) { holList.innerHTML = '<div class="hol-empty">No holidays saved yet.</div>'; return; }
     holList.innerHTML = list.map(function(h) {
       return '<div class="hol-item">' +
         '<div class="hol-info">' +
@@ -963,40 +825,27 @@ document.addEventListener("DOMContentLoaded", function () {
       });
     });
   }
-
   function refreshHolidaysFromSheet(showMsg) {
     return fetchHolidays().then(function(list){
       HOLIDAYS_CACHE = list;
       renderHolidayList();
-      if (showMsg) {
-        holMsg.textContent = "✅ Loaded " + list.length + " holiday(s) from Google Sheets.";
-        holMsg.style.color = "#1c8a4b";
-      }
+      if (showMsg) { holMsg.textContent = "✅ Loaded " + list.length + " holiday(s) from Google Sheets."; holMsg.style.color = "#1c8a4b"; }
     });
   }
-
   document.getElementById("btn-holidays").addEventListener("click", function() {
     holModal.classList.add("open");
     holMsg.textContent = "⏳ Loading holidays from Google Sheets…";
     holMsg.style.color = "#003087";
     refreshHolidaysFromSheet(true);
   });
-  document.getElementById("holiday-close").addEventListener("click", function() {
-    holModal.classList.remove("open");
-  });
-  holModal.addEventListener("click", function(e) {
-    if (e.target === holModal) holModal.classList.remove("open");
-  });
+  document.getElementById("holiday-close").addEventListener("click", function() { holModal.classList.remove("open"); });
+  holModal.addEventListener("click", function(e) { if (e.target === holModal) holModal.classList.remove("open"); });
   document.getElementById("hol-refresh").addEventListener("click", function() {
-    holMsg.textContent = "⏳ Refreshing…";
-    holMsg.style.color = "#003087";
+    holMsg.textContent = "⏳ Refreshing…"; holMsg.style.color = "#003087";
     refreshHolidaysFromSheet(true);
   });
-
   document.getElementById("hol-add").addEventListener("click", function() {
-    var d = holDate.value;
-    var t = holType.value;
-    var n = holName.value.trim();
+    var d = holDate.value, t = holType.value, n = holName.value.trim();
     if (!d) { holMsg.textContent = "⚠ Please pick a date."; holMsg.style.color = "#9b1c1c"; return; }
     var next = HOLIDAYS_CACHE.filter(function(h){ return h.date !== d; });
     next.push({ date: d, type: t, name: n || t });
@@ -1007,7 +856,6 @@ document.addEventListener("DOMContentLoaded", function () {
     renderHolidayList();
     onFormChanged();
   });
-
   document.getElementById("hol-clear").addEventListener("click", function() {
     if (!confirm("Delete all saved holidays from Google Sheets?")) return;
     saveHolidaysRemote([], function(){
@@ -1018,12 +866,10 @@ document.addEventListener("DOMContentLoaded", function () {
     onFormChanged();
   });
 
-  /* ═══ EXPORT: shared renderer for one copy ═══ */
+  /* ═══ SHARED PRINTERS ═══ */
   function renderOneCopy(R) {
     var emp = R.emp;
-    var totalUTH = "0";
-    var totalUTM = R.totalUT;
-    var typeLabel = R.empIsSkeletal ? "Skeletal Workforce" : "Regular (Non-Skeletal)";
+    var totalUTH = "0", totalUTM = R.totalUT;
     var officialHoursTxt = R.empIsSkeletal
       ? "Mon–Thu 7:00 A.M. – 4:00 P.M. · Fri 8:00 A.M. – 5:00 P.M."
       : "Mon–Thu 7:00 A.M. – 6:00 P.M. (Compressed, no work Fridays)";
@@ -1044,9 +890,7 @@ document.addEventListener("DOMContentLoaded", function () {
         '</div>' +
         '<div class="form-title">CSC Form No. 48</div>' +
         '<div class="form-title" style="text-align:center; font-weight:bold;">DAILY TIME RECORD</div>' +
-        '<div class="info-row" style="margin-top:5px;">' +
-          '<div class="info-col" style="text-align:left;"><b>Name:</b> <span style="text-decoration:underline;">' + emp.name + '</span></div>' +
-        '</div>' +
+        '<div class="info-row" style="margin-top:5px;"><div class="info-col" style="text-align:left;"><b>Name:</b> <span style="text-decoration:underline;">' + emp.name + '</span></div></div>' +
         '<div class="info-row"><div class="info-col" style="text-align:left;"><b>For the period:</b> <span style="text-decoration:underline;">' + R.period + '</span></div></div>' +
         '<div class="info-row"><div class="info-col" style="text-align:left;"><b>Official Hours:</b> <span style="text-decoration:underline;">' + officialHoursTxt + '</span></div></div>' +
         '<div class="info-row" style="margin-bottom:5px;">' +
@@ -1081,20 +925,14 @@ document.addEventListener("DOMContentLoaded", function () {
       '</div>' +
     '</div>';
   }
+  function renderTwoCopies(R) { var one = renderOneCopy(R); return one + one; }
 
-  function renderTwoCopies(R) {
-    var one = renderOneCopy(R);
-    return one + one;
-  }
-  /* ═══ /EXPORT ═══ */
-
-  /* Core builder — computes a single employee's DTR and returns the render object. */
+  /* ═══ CORE BUILDER ═══ */
   async function computeOneDTR(emp, start, end, preloaded) {
     var code = emp.code;
     var empNameNorm = normalizeName(emp.name);
-    var includeHolidays = document.getElementById("includeHolidays").checked;
+    var includeHolidays = includeHolChk.checked;
 
-    /* Use preloaded data for bulk, else fetch ourselves. */
     var skeletalByWeek, travelOrders, fetchedEntries, holidaysList;
     if (preloaded) {
       skeletalByWeek = preloaded.skeletalByWeek;
@@ -1117,14 +955,11 @@ document.addEventListener("DOMContentLoaded", function () {
     function isSkeletalOn(empCode, date) {
       if (backendHasData) {
         var wk = getIsoWeekKey(date);
-        if (Object.prototype.hasOwnProperty.call(skeletalByWeek, wk)) {
-          return (skeletalByWeek[wk] || []).indexOf(empCode) !== -1;
-        }
+        if (Object.prototype.hasOwnProperty.call(skeletalByWeek, wk)) return (skeletalByWeek[wk] || []).indexOf(empCode) !== -1;
         return false;
       }
       return !!legacySet[empCode];
     }
-
     function findTravelOn(dateStr) {
       for (var i = 0; i < travelOrders.length; i++) {
         var to = travelOrders[i];
@@ -1137,7 +972,6 @@ document.addEventListener("DOMContentLoaded", function () {
       }
       return null;
     }
-
     function normalizeEntryDate(value) {
       if (!value) return "";
       var v = String(value).trim();
@@ -1149,7 +983,6 @@ document.addEventListener("DOMContentLoaded", function () {
       if (!isNaN(parsed.getTime())) return parsed.getFullYear() + "-" + pad2(parsed.getMonth()+1) + "-" + pad2(parsed.getDate());
       return "";
     }
-
     function findEntriesOn(dateStr) {
       if (!obToRsoEntries.length) return [];
       var matches = obToRsoEntries.filter(function(r) {
@@ -1162,81 +995,50 @@ document.addEventListener("DOMContentLoaded", function () {
         var nameMatch = r.name && normalizeName(r.name) === empNameNorm;
         return codeMatch || nameMatch;
       });
-      return matches.sort(function(a,b) {
-        return String(a.timestamp || "").localeCompare(String(b.timestamp || ""));
-      });
+      return matches.sort(function(a,b) { return String(a.timestamp || "").localeCompare(String(b.timestamp || "")); });
     }
 
-    var totalUT = 0;
-    var rowsHTML = "";
-    var byDay = {};
-    var failedDates = [];
-    var year = start.getFullYear();
-    var month = start.getMonth();
-    var startDay = start.getDate();
-    var endDay = end.getDate();
+    var totalUT = 0, rowsHTML = "", byDay = {}, failedDates = [];
+    var year = start.getFullYear(), month = start.getMonth();
+    var startDay = start.getDate(), endDay = end.getDate();
     var daysInMonth = new Date(year, month + 1, 0).getDate();
     if (endDay > daysInMonth) endDay = daysInMonth;
 
     var anyFridaySkeletal = false;
     for (var fd = startDay; fd <= endDay; fd++) {
-      if (isFriday(year, month, fd) && isSkeletalOn(code, new Date(year, month, fd))) {
-        anyFridaySkeletal = true; break;
-      }
+      if (isFriday(year, month, fd) && isSkeletalOn(code, new Date(year, month, fd))) { anyFridaySkeletal = true; break; }
     }
     var empIsSkeletal = anyFridaySkeletal;
 
-    /* ── PASS 1 ── */
+    /* PASS 1 */
     for (var d = startDay; d <= endDay; d++) {
       var cellDate = new Date(year, month, d);
       var dStr = isoDate(year, month + 1, d);
-
       if (includeHolidays) {
         var hol = findHolidayOn(dStr);
-        if (hol) {
-          byDay[d] = { success: true, data: {}, holiday: hol };
-          continue;
-        }
+        if (hol) { byDay[d] = { success: true, data: {}, holiday: hol }; continue; }
       }
-
       var travel = findTravelOn(dStr);
       var entries = findEntriesOn(dStr);
-      if (travel || entries.length) {
-        byDay[d] = { success: true, data: {}, travel: travel, entries: entries };
-        continue;
-      }
-
+      if (travel || entries.length) { byDay[d] = { success: true, data: {}, travel: travel, entries: entries }; continue; }
       var dow = cellDate.getDay();
       if (dow === 0 || dow === 6) { byDay[d] = { success: true, data: {}, weekend: true, dow: dow }; continue; }
-
-      if (isFriday(year, month, d) && !isSkeletalOn(code, cellDate)) {
-        byDay[d] = { success: true, data: {}, skippedFriday: true }; continue;
-      }
-
+      if (isFriday(year, month, d) && !isSkeletalOn(code, cellDate)) { byDay[d] = { success: true, data: {}, skippedFriday: true }; continue; }
       var data = await fetchDateDataJSONP(dStr);
       if (!data || !data.success) { failedDates.push(dStr); byDay[d] = { success: false, data: {} }; }
       else { byDay[d] = data; }
     }
 
-    /* ── PASS 2 ── */
+    /* PASS 2 */
     for (var j = 1; j <= 31; j++) {
       var inPeriod = (j >= startDay && j <= endDay && j <= daysInMonth);
-
-      if (!inPeriod) {
-        rowsHTML += '<tr><td class="op-cell">' + j + '</td><td colspan="6" class="op-cell op-label"></td></tr>';
-        continue;
-      }
-
+      if (!inPeriod) { rowsHTML += '<tr><td class="op-cell">' + j + '</td><td colspan="6" class="op-cell op-label"></td></tr>'; continue; }
       var rec = byDay[j];
-
       if (rec && rec.holiday) {
         var hh = rec.holiday;
-        rowsHTML += '<tr><td class="holiday-day">' + j + '</td>' +
-          '<td colspan="6" class="holiday-row"><b>' + escapeHtml(hh.type) + '</b>' +
-          (hh.name ? ' — ' + escapeHtml(hh.name) : '') + '</td></tr>';
+        rowsHTML += '<tr><td class="holiday-day">' + j + '</td><td colspan="6" class="holiday-row"><b>' + escapeHtml(hh.type) + '</b>' + (hh.name ? ' — ' + escapeHtml(hh.name) : '') + '</td></tr>';
         continue;
       }
-
       if (rec && rec.travel) {
         var to = rec.travel;
         var travelNote = '<b>Travel Order No. ' + escapeHtml(to.controlNo) + '</b>';
@@ -1244,62 +1046,46 @@ document.addEventListener("DOMContentLoaded", function () {
         rowsHTML += '<tr><td>' + j + '</td><td colspan="6" class="travel-row">' + travelNote + '</td></tr>';
         if (!(rec.entries && rec.entries.length)) continue;
       }
-
       if (rec && rec.weekend) {
         var wLabel = (rec.dow === 6) ? "SATURDAY" : "SUNDAY";
         rowsHTML += '<tr><td class="weekend-day">' + j + '</td><td colspan="6" class="weekend-row"><b>' + wLabel + '</b></td></tr>';
         continue;
       }
-
       if (rec && rec.skippedFriday) {
         rowsHTML += '<tr><td>' + j + '</td><td colspan="6" class="do-row"><b>DO No. 2026-015</b>(Compressed Workweek)</td></tr>';
         continue;
       }
-
       var amIn = "", amOut = "", pmIn = "", pmOut = "", utH = "", utM = "";
       var dayEntries = rec && rec.entries ? rec.entries : [];
-
       if (dayEntries.length) {
         dayEntries.forEach(function(entry) {
           var type = String(entry.type || "").toUpperCase();
-          var ref = String(entry.refNo || "").trim();
-          ref = ref.replace(/^(OB|TO|RSO|SO)\s*(NO\.?|#)\s*/i, "");
-          var label = '<b>' + escapeHtml(type) + ' No. ' + escapeHtml(ref) + '</b>';
-          rowsHTML += '<tr><td>' + j + '</td><td colspan="6" class="otr-row">' + label + '</td></tr>';
+          var ref = String(entry.refNo || "").trim().replace(/^(OB|TO|RSO|SO)\s*(NO\.?|#)\s*/i, "");
+          rowsHTML += '<tr><td>' + j + '</td><td colspan="6" class="otr-row"><b>' + escapeHtml(type) + ' No. ' + escapeHtml(ref) + '</b></td></tr>';
         });
         continue;
       }
-
       if (rec && rec.success && rec.data && rec.data[code]) {
         var dd = rec.data[code];
         amIn = dd.am_in || ""; amOut = dd.am_out || "";
         pmIn = dd.pm_in || ""; pmOut = dd.pm_out || "";
       }
-
       if (amIn || amOut || pmIn || pmOut) {
         var isFridayDay = isFriday(year, month, j);
         var lateMin = calculateLateMinutes(amIn, empIsSkeletal, isFridayDay);
         var utMin = calculateScheduleUndertime(amIn, amOut, pmIn, pmOut, empIsSkeletal, isFridayDay);
         var totalMin = lateMin + utMin;
-        utH = "0";
-        utM = totalMin;
+        utH = "0"; utM = totalMin;
         totalUT += totalMin;
       }
-      rowsHTML += '<tr><td>' + j + '</td><td>' + amIn + '</td><td>' + amOut +
-                  '</td><td>' + pmIn + '</td><td>' + pmOut +
-                  '</td><td>' + utH + '</td><td>' + utM + '</td></tr>';
+      rowsHTML += '<tr><td>' + j + '</td><td>' + amIn + '</td><td>' + amOut + '</td><td>' + pmIn + '</td><td>' + pmOut + '</td><td>' + utH + '</td><td>' + utM + '</td></tr>';
     }
 
     var matchedEntryCount = 0;
-    Object.keys(byDay).forEach(function(dayKey) {
-      var dayRec = byDay[dayKey];
-      if (dayRec && dayRec.entries) matchedEntryCount += dayRec.entries.length;
-    });
+    Object.keys(byDay).forEach(function(dayKey) { var dr = byDay[dayKey]; if (dr && dr.entries) matchedEntryCount += dr.entries.length; });
     var entryStatus = "OB/TO/RSO printing is unchecked.";
     if (includeChk.checked && fetchedEntries.length && matchedEntryCount === 0) {
-      entryStatus = "Loaded " + fetchedEntries.length + " entry record(s), but none matched " +
-        emp.code + " / " + emp.name + " within " + isoDate(year, month + 1, startDay) +
-        " to " + isoDate(year, month + 1, endDay) + ". Check the employee code/name and dates in OB_TO_Log.";
+      entryStatus = "Loaded " + fetchedEntries.length + " entry record(s), but none matched " + emp.code + " / " + emp.name + " within " + isoDate(year, month + 1, startDay) + " to " + isoDate(year, month + 1, endDay) + ". Check the employee code/name and dates in OB_TO_Log.";
     } else if (includeChk.checked && matchedEntryCount > 0) {
       entryStatus = "Loaded " + fetchedEntries.length + " record(s); printed " + matchedEntryCount + " matching OB/TO/RSO row(s).";
     } else if (includeChk.checked) {
@@ -1307,27 +1093,24 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     return {
-      emp: emp,
-      rowsHTML: rowsHTML,
-      totalUT: totalUT,
-      empIsSkeletal: empIsSkeletal,
-      period: document.getElementById("period").value.trim(),
+      emp: emp, rowsHTML: rowsHTML, totalUT: totalUT, empIsSkeletal: empIsSkeletal,
+      period: periodInput.value.trim(),
       start: isoDate(year, month + 1, startDay),
-      end:   isoDate(year, month + 1, endDay),
+      end: isoDate(year, month + 1, endDay),
       entryStatus: entryStatus,
       failedDates: failedDates
     };
   }
 
-  async function buildDTR(code, start, end) {
+  async function buildSingle(code, start, end) {
     var emp = employees.find(function(e){ return e.code === code; });
-    if (!emp) {
-      document.getElementById("dtrStatus").textContent = "⚠ Employee code " + code + " not found.";
-      document.getElementById("dtrStatus").style.color = "#9b1c1c";
-      return;
-    }
+    if (!emp) { document.getElementById("dtrStatus").textContent = "⚠ Employee code " + code + " not found."; document.getElementById("dtrStatus").style.color = "#9b1c1c"; return; }
 
     var R = await computeOneDTR(emp, start, end, null);
+    /* Always store as an ARRAY — uniform bundle. */
+    LAST_BUNDLE = [R];
+    RENDER_FORMKEY = currentFormKey();
+    RENDER_FRESH = true;
 
     if (R.failedDates.length) {
       var m = document.getElementById("dtrStatus");
@@ -1335,18 +1118,21 @@ document.addEventListener("DOMContentLoaded", function () {
       m.textContent = "⚠ " + R.failedDates.length + " date(s) failed to load.";
     }
 
-    R.formKey = currentFormKey();
-    LAST_RENDER = R;
-    RENDER_FRESH = true;
-    generatePrint(R);
+    document.getElementById("print-area").innerHTML = '<div class="dtr-page">' + renderTwoCopies(R) + '</div>';
+    document.getElementById("dtrStatus").textContent = "✅ Generating Print Preview. " + (R.entryStatus || "");
+    document.getElementById("dtrStatus").style.color =
+      (R.entryStatus && R.entryStatus.indexOf("No OB/") === 0) ||
+      (R.entryStatus && R.entryStatus.indexOf("Loaded ") === 0 && R.entryStatus.indexOf("none matched") !== -1) ? "#9b1c1c" : "#1c8a4b";
+
+    refreshButtons();
+    setTimeout(function() { window.print(); }, 200);
   }
 
-  /* ═══ EXPORT: bulk builder — fetches shared data ONCE, then loops employees ═══ */
   async function buildAllEmployees(start, end) {
     var msg = document.getElementById("dtrStatus");
     try {
-      /* Shared data fetched once. */
       msg.textContent = "⏳ Loading shared skeletal / travel / entries / holidays…";
+      msg.style.color = "#003087";
       var shared = await Promise.all([fetchSkeletal(), fetchTravelOrders(), fetchEntries(), fetchHolidays()]);
       var preloaded = {
         skeletalByWeek: shared[0] || {},
@@ -1355,67 +1141,47 @@ document.addEventListener("DOMContentLoaded", function () {
         holidaysList: Array.isArray(shared[3]) ? shared[3] : []
       };
 
-      var renders = [];
+      var bundle = [];
       var failedTotal = 0;
       for (var i = 0; i < employees.length; i++) {
         var emp = employees[i];
         msg.textContent = "⏳ Building DTR " + (i + 1) + " / " + employees.length + ": " + emp.name + "…";
         var R = await computeOneDTR(emp, start, end, preloaded);
         failedTotal += (R.failedDates.length || 0);
-        renders.push(R);
+        bundle.push(R);
       }
 
-      var bundle = {
-        renders: renders,
-        period: renders.length ? renders[0].period : "",
-        formKey: currentFormKey()
-      };
-      LAST_RENDER = bundle;
+      /* Store the full bundle as an array + set formKey at the VERY END. */
+      LAST_BUNDLE = bundle;
+      RENDER_FORMKEY = currentFormKey();
       RENDER_FRESH = true;
 
-      /* Build print area with all pages (one page per employee). */
-      document.getElementById("print-area").innerHTML = renders.map(function(R) {
+      /* Render ALL pages into #print-area so the PDF path is identical. */
+      document.getElementById("print-area").innerHTML = bundle.map(function(R) {
         return '<div class="dtr-page">' + renderTwoCopies(R) + '</div>';
       }).join("");
 
-      msg.textContent = "✅ Built " + renders.length + " DTR(s)" +
-        (failedTotal ? " (" + failedTotal + " date(s) failed to load across employees)" : "") +
-        ". Use 📄 Download All PDFs or 📊 Download All Excel.";
+      msg.textContent = "✅ Built " + bundle.length + " DTR(s)" +
+        (failedTotal ? " (" + failedTotal + " date(s) failed to load)" : "") +
+        ". Export buttons are now active.";
       msg.style.color = "#1c8a4b";
 
       refreshButtons();
-
-      /* Auto-open print preview just like single mode. */
       setTimeout(function() { window.print(); }, 200);
     } catch (err) {
       msg.textContent = "⚠ Bulk build failed: " + (err && err.message ? err.message : err);
       msg.style.color = "#9b1c1c";
+      console.error(err);
     }
   }
 
-  function generatePrint(R) {
-    document.getElementById("print-area").innerHTML = '<div class="dtr-page">' + renderTwoCopies(R) + '</div>';
-    document.getElementById("dtrStatus").textContent = "✅ Generating Print Preview. " + (R.entryStatus || "");
-    document.getElementById("dtrStatus").style.color =
-      (R.entryStatus && R.entryStatus.indexOf("No OB/") === 0) ||
-      (R.entryStatus && R.entryStatus.indexOf("Loaded ") === 0 && R.entryStatus.indexOf("none matched") !== -1)
-        ? "#9b1c1c" : "#1c8a4b";
-
-    refreshButtons();
-
-    setTimeout(function() { window.print(); }, 200);
-  }
-
-  // Initial load
   fetchEmployees().then(function(list) {
     employees = (list && list.length) ? list : FALLBACK_EMPLOYEES.slice();
     populateDropdown();
     refreshButtons();
   });
-  // Warm the holiday cache so the first print is fast
   fetchHolidays().then(function(list){ HOLIDAYS_CACHE = list; });
 
-  // Initialize button state.
   refreshButtons();
 });
 </script>
